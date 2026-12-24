@@ -76,6 +76,22 @@ pub struct ReleaseInfo {
 pub struct ReadmeInfo {
     pub content: String,
     pub html_url: Option<String>,
+    #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub etag: Option<String>,
+    #[serde(default)]
+    pub fetched_at: Option<String>,
+}
+
+/// Outcome of fetching a repository README with optional conditional caching (`ETag`).
+#[derive(Debug, Clone)]
+pub enum FetchReadmeResult {
+    Found(ReadmeInfo),
+    NotFound,
+    NotModified,
 }
 
 /// Outcome of fetching releases with optional conditional caching (`ETag`).
@@ -129,14 +145,15 @@ pub trait ReleaseProvider: Send + Sync {
         token: Option<&str>,
     ) -> Result<FetchReleasesResult, ProviderError>;
 
-    /// Fetches the repository README in raw Markdown format, returning `Ok(None)`
-    /// if the repository has no README.
+    /// Fetches the repository README in Markdown format with metadata and optional
+    /// `ETag` (`If-None-Match`) caching.
     async fn fetch_readme(
         &self,
         owner: &str,
         repo: &str,
+        etag: Option<&str>,
         token: Option<&str>,
-    ) -> Result<Option<ReadmeInfo>, ProviderError>;
+    ) -> Result<FetchReadmeResult, ProviderError>;
 }
 
 /// Registry holding active [`ReleaseProvider`] implementations.

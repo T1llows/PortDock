@@ -41,6 +41,7 @@ pub fn run() {
             commands::check_all_updates,
             commands::set_installed_version,
             commands::fetch_repo_readme,
+            commands::open_external_url,
             commands::get_settings,
             commands::save_settings,
             commands::get_data_dir_path,

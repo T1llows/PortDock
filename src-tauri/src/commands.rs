@@ -13,7 +13,8 @@ use crate::downloader::{
     resolve_repo_install_dir, DownloadRequest, DownloadResult, InstallStrategy,
 };
 use crate::providers::{
-    parse_repo_input, FetchReleasesResult, ProviderRegistry, ReadmeInfo, ReleaseInfo,
+    parse_repo_input, FetchReadmeResult, FetchReleasesResult, ProviderRegistry, ReadmeInfo,
+    ReleaseInfo,
 };
 use crate::storage::{compute_has_update, AppSettings, AppStore, Storage, TrackedRepo};
 
@@ -38,6 +39,15 @@ pub struct CheckAllItem {
     pub repo: Option<TrackedRepo>,
     pub not_modified: bool,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadmeResponse {
+    pub repo: TrackedRepo,
+    pub readme: Option<ReadmeInfo>,
+    pub not_modified: bool,
+    pub from_cache: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -116,6 +126,10 @@ pub fn add_repository(
         has_update: false,
         last_checked_at: None,
         cached_releases: Vec::new(),
+        cached_readme: None,
+        readme_etag: None,
+        readme_missing: false,
+        readme_fetched_at: None,
         install_path: None,
         executable_path: None,
     };
@@ -285,8 +299,11 @@ pub fn set_installed_version(
 pub async fn fetch_repo_readme(
     state: State<'_, AppState>,
     id: String,
-) -> Result<Option<ReadmeInfo>, String> {
-    let (provider_kind, owner, repo_name, token) = {
+    force_refresh: Option<bool>,
+) -> Result<ReadmeResponse, String> {
+    let force = force_refresh.unwrap_or(false);
+
+    let (provider_kind, owner, repo_name, readme_etag, token, cached_response) = {
         let store = state
             .store
             .lock()
@@ -298,23 +315,116 @@ pub async fn fetch_repo_readme(
             .find(|r| r.id == id)
             .ok_or_else(|| "Repositorio no encontrado".to_string())?;
 
+        let cached = if !force && (target.cached_readme.is_some() || target.readme_missing) {
+            Some(ReadmeResponse {
+                repo: target.clone(),
+                readme: target.cached_readme.clone(),
+                not_modified: false,
+                from_cache: true,
+            })
+        } else {
+            None
+        };
+
         (
             target.provider.clone(),
             target.owner.clone(),
             target.repo.clone(),
+            target.readme_etag.clone(),
             store.settings.github_token.clone(),
+            cached,
         )
     };
+
+    if let Some(resp) = cached_response {
+        return Ok(resp);
+    }
 
     let provider = state
         .providers
         .get(&provider_kind)
         .map_err(|e| e.to_string())?;
 
-    provider
-        .fetch_readme(&owner, &repo_name, token.as_deref())
+    let result = provider
+        .fetch_readme(&owner, &repo_name, readme_etag.as_deref(), token.as_deref())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+    let now = Utc::now().to_rfc3339();
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+    let target = store
+        .repositories
+        .iter_mut()
+        .find(|r| r.id == id)
+        .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+    let not_modified = match result {
+        FetchReadmeResult::Found(mut info) => {
+            target.readme_etag = info.etag.clone();
+            info.fetched_at = Some(now.clone());
+            target.cached_readme = Some(info);
+            target.readme_missing = false;
+            target.readme_fetched_at = Some(now);
+            false
+        }
+        FetchReadmeResult::NotFound => {
+            target.cached_readme = None;
+            target.readme_etag = None;
+            target.readme_missing = true;
+            target.readme_fetched_at = Some(now);
+            false
+        }
+        FetchReadmeResult::NotModified => {
+            target.readme_fetched_at = Some(now);
+            true
+        }
+    };
+
+    let updated = target.clone();
+    let readme = target.cached_readme.clone();
+    state.storage.save(&store)?;
+
+    Ok(ReadmeResponse {
+        repo: updated,
+        readme,
+        not_modified,
+        from_cache: false,
+    })
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || (!trimmed.starts_with("https://") && !trimmed.starts_with("http://"))
+        || trimmed.chars().any(char::is_control)
+    {
+        return Err("URL externa no válida o protocolo no permitido.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", trimmed])
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir el enlace externo: {e}"))?;
+
+    #[cfg(target_os = "macos")]
+    Command::new("open")
+        .arg(trimmed)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir el enlace externo: {e}"))?;
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    Command::new("xdg-open")
+        .arg(trimmed)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir el enlace externo: {e}"))?;
+
+    Ok(())
 }
 
 #[tauri::command]

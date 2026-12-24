@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::providers::{ProviderKind, ReleaseInfo};
+use crate::providers::{ProviderKind, ReadmeInfo, ReleaseInfo};
 
 const STATE_FILE_NAME: &str = "portdock_state.json";
 
@@ -21,6 +21,14 @@ pub struct TrackedRepo {
     pub has_update: bool,
     pub last_checked_at: Option<String>,
     pub cached_releases: Vec<ReleaseInfo>,
+    #[serde(default)]
+    pub cached_readme: Option<ReadmeInfo>,
+    #[serde(default)]
+    pub readme_etag: Option<String>,
+    #[serde(default)]
+    pub readme_missing: bool,
+    #[serde(default)]
+    pub readme_fetched_at: Option<String>,
     #[serde(default)]
     pub install_path: Option<String>,
     #[serde(default)]

@@ -8,7 +8,7 @@ import type {
   DownloadResult,
   ExistingInstallInfo,
   InstallStrategy,
-  ReadmeInfo,
+  ReadmeResponse,
   TrackedRepo,
 } from "../types";
 
@@ -48,8 +48,15 @@ export const api = {
     return invoke<TrackedRepo>("set_installed_version", { id, version });
   },
 
-  fetchRepoReadme(id: string): Promise<ReadmeInfo | null> {
-    return invoke<ReadmeInfo | null>("fetch_repo_readme", { id });
+  fetchRepoReadme(
+    id: string,
+    forceRefresh = false,
+  ): Promise<ReadmeResponse> {
+    return invoke<ReadmeResponse>("fetch_repo_readme", { id, forceRefresh });
+  },
+
+  openExternalUrl(url: string): Promise<void> {
+    return invoke<void>("open_external_url", { url });
   },
 
   getSettings(): Promise<AppSettings> {

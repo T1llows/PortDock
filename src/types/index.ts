@@ -24,6 +24,10 @@ export interface ReleaseInfo {
 export interface ReadmeInfo {
   content: string;
   htmlUrl: string | null;
+  downloadUrl: string | null;
+  path: string | null;
+  etag: string | null;
+  fetchedAt: string | null;
 }
 
 export interface TrackedRepo {
@@ -38,6 +42,10 @@ export interface TrackedRepo {
   hasUpdate: boolean;
   lastCheckedAt: string | null;
   cachedReleases: ReleaseInfo[];
+  cachedReadme: ReadmeInfo | null;
+  readmeEtag: string | null;
+  readmeMissing: boolean;
+  readmeFetchedAt: string | null;
   installPath: string | null;
   executablePath: string | null;
 }
@@ -46,6 +54,13 @@ export interface AppSettings {
   githubToken: string | null;
   baseInstallDir: string | null;
   deleteZipAfterExtract: boolean;
+}
+
+export interface ReadmeResponse {
+  repo: TrackedRepo;
+  readme: ReadmeInfo | null;
+  notModified: boolean;
+  fromCache: boolean;
 }
 
 export interface CheckUpdateResponse {

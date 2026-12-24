@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "./api/tauri";
 import { AddRepoModal } from "./components/AddRepoModal";
 import { InstallConflictModal } from "./components/InstallConflictModal";
@@ -396,6 +396,12 @@ export function App() {
     }
   }
 
+  const handleRepoUpdated = useCallback((updated: TrackedRepo) => {
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r)),
+    );
+  }, []);
+
   async function handleSaveSettings(nextSettings: AppSettings) {
     const saved = await api.saveSettings(nextSettings);
     setSettings(saved);
@@ -452,6 +458,7 @@ export function App() {
             onConfigureExecutable={(repo) =>
               setExecModal({ repo, launchAfterSave: false })
             }
+            onRepoUpdated={handleRepoUpdated}
           />
         ) : (
           <section className="welcome-panel">
