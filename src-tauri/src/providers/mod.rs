@@ -291,5 +291,16 @@ mod tests {
         assert!(parse_repo_input("", None).is_err());
         assert!(parse_repo_input("just-a-name", None).is_err());
         assert!(parse_repo_input("https://gitlab.com/owner/repo", None).is_err());
+        assert!(parse_repo_input("../repo", None).is_err());
+        assert!(parse_repo_input("owner/bad repo", None).is_err());
+    }
+
+    #[test]
+    fn parses_www_http_and_strips_query_and_fragment() {
+        let (provider, r) =
+            parse_repo_input("http://www.github.com/my-org/my-port/?tab=readme#top", None).unwrap();
+        assert_eq!(provider, ProviderKind::GitHub);
+        assert_eq!(r.owner, "my-org");
+        assert_eq!(r.repo, "my-port");
     }
 }

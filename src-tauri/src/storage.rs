@@ -21,13 +21,36 @@ pub struct TrackedRepo {
     pub has_update: bool,
     pub last_checked_at: Option<String>,
     pub cached_releases: Vec<ReleaseInfo>,
+    #[serde(default)]
+    pub install_path: Option<String>,
+    #[serde(default)]
+    pub executable_path: Option<String>,
+}
+
+fn default_delete_zip_after_extract() -> bool {
+    true
 }
 
 /// Application settings stored outside the repository in the OS app data directory.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    #[serde(default)]
     pub github_token: Option<String>,
+    #[serde(default)]
+    pub base_install_dir: Option<String>,
+    #[serde(default = "default_delete_zip_after_extract")]
+    pub delete_zip_after_extract: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            github_token: None,
+            base_install_dir: None,
+            delete_zip_after_extract: true,
+        }
+    }
 }
 
 /// Persisted root document.

@@ -1,9 +1,17 @@
 use chrono::Utc;
 use serde::Serialize;
-use std::sync::Mutex;
-use tauri::State;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, State};
 use uuid::Uuid;
 
+use crate::downloader::{
+    dir_has_contents, download_and_install, resolve_base_install_dir, resolve_default_install_dir,
+    resolve_repo_install_dir, DownloadRequest, DownloadResult, InstallStrategy,
+};
 use crate::providers::{
     parse_repo_input, FetchReleasesResult, ProviderRegistry, ReadmeInfo, ReleaseInfo,
 };
@@ -13,6 +21,7 @@ pub struct AppState {
     pub storage: Storage,
     pub providers: ProviderRegistry,
     pub store: Mutex<AppStore>,
+    pub active_downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -29,6 +38,14 @@ pub struct CheckAllItem {
     pub repo: Option<TrackedRepo>,
     pub not_modified: bool,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExistingInstallInfo {
+    pub exists: bool,
+    pub install_path: String,
+    pub current_version: Option<String>,
 }
 
 fn find_latest_version(releases: &[ReleaseInfo]) -> Option<String> {
@@ -99,6 +116,8 @@ pub fn add_repository(
         has_update: false,
         last_checked_at: None,
         cached_releases: Vec::new(),
+        install_path: None,
+        executable_path: None,
     };
 
     store.repositories.push(tracked.clone());
@@ -317,6 +336,11 @@ pub fn save_settings(
             .github_token
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty()),
+        base_install_dir: settings
+            .base_install_dir
+            .map(|d| d.trim().to_string())
+            .filter(|d| !d.is_empty()),
+        delete_zip_after_extract: settings.delete_zip_after_extract,
     };
 
     let mut store = state
@@ -332,4 +356,383 @@ pub fn save_settings(
 #[tauri::command]
 pub fn get_data_dir_path(state: State<'_, AppState>) -> Result<String, String> {
     Ok(state.storage.data_dir().to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn get_default_install_dir(app: AppHandle) -> Result<String, String> {
+    Ok(resolve_default_install_dir(&app)
+        .to_string_lossy()
+        .to_string())
+}
+
+#[tauri::command]
+pub fn check_existing_installation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: String,
+) -> Result<ExistingInstallInfo, String> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+    let target = store
+        .repositories
+        .iter()
+        .find(|r| r.id == repo_id)
+        .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+    let install_dir = resolve_repo_install_dir(&app, &store.settings, target);
+    let exists = dir_has_contents(&install_dir);
+
+    Ok(ExistingInstallInfo {
+        exists,
+        install_path: install_dir.to_string_lossy().to_string(),
+        current_version: target.installed_version.clone(),
+    })
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn download_and_install_asset(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    download_id: String,
+    repo_id: String,
+    release_tag: String,
+    asset_name: String,
+    download_url: String,
+    asset_size: u64,
+    strategy: InstallStrategy,
+) -> Result<DownloadResult, String> {
+    let req = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+        let target = store
+            .repositories
+            .iter()
+            .find(|r| r.id == repo_id)
+            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+        let base_install_dir = resolve_base_install_dir(&app, &store.settings);
+        let target_install_dir = resolve_repo_install_dir(&app, &store.settings, target);
+
+        DownloadRequest {
+            download_id: download_id.clone(),
+            repo_id: target.id.clone(),
+            repo_name: target.repo.clone(),
+            current_version: target.installed_version.clone(),
+            release_tag: release_tag.clone(),
+            asset_name,
+            download_url,
+            asset_size,
+            strategy,
+            base_install_dir,
+            target_install_dir,
+            delete_zip_after_extract: store.settings.delete_zip_after_extract,
+            github_token: store.settings.github_token.clone(),
+        }
+    };
+
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = state
+            .active_downloads
+            .lock()
+            .map_err(|_| "Registro de descargas bloqueado".to_string())?;
+        active.insert(download_id.clone(), Arc::clone(&cancel_flag));
+    }
+
+    let result = download_and_install(app, req, cancel_flag).await;
+
+    if let Ok(mut active) = state.active_downloads.lock() {
+        active.remove(&download_id);
+    }
+
+    let (install_path, backup_path, extracted) = result?;
+
+    let updated_repo = {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+        let target = store
+            .repositories
+            .iter_mut()
+            .find(|r| r.id == repo_id)
+            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+        target.installed_version = Some(release_tag);
+        target.has_update = compute_has_update(
+            target.installed_version.as_deref(),
+            target.latest_version.as_deref(),
+        );
+        target.install_path = Some(install_path.clone());
+
+        let updated = target.clone();
+        state.storage.save(&store)?;
+        updated
+    };
+
+    Ok(DownloadResult {
+        repo: updated_repo,
+        install_path,
+        backup_path,
+        extracted,
+    })
+}
+
+#[tauri::command]
+pub fn cancel_download(state: State<'_, AppState>, download_id: String) -> Result<(), String> {
+    let active = state
+        .active_downloads
+        .lock()
+        .map_err(|_| "Registro de descargas bloqueado".to_string())?;
+
+    if let Some(flag) = active.get(&download_id) {
+        flag.store(true, Ordering::Relaxed);
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_repo_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<String, String> {
+    let install_dir = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+        let target = store
+            .repositories
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+        resolve_repo_install_dir(&app, &store.settings, target)
+    };
+
+    let folder_to_open = if install_dir.exists() {
+        install_dir
+    } else {
+        std::fs::create_dir_all(&install_dir)
+            .map_err(|e| format!("No se pudo crear la carpeta {}: {e}", install_dir.display()))?;
+        install_dir
+    };
+
+    #[cfg(target_os = "windows")]
+    Command::new("explorer")
+        .arg(&folder_to_open)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+
+    #[cfg(target_os = "macos")]
+    Command::new("open")
+        .arg(&folder_to_open)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    Command::new("xdg-open")
+        .arg(&folder_to_open)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+
+    Ok(folder_to_open.to_string_lossy().to_string())
+}
+
+fn collect_executables(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<String>) {
+    if depth > max_depth || !dir.is_dir() {
+        return;
+    }
+
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_executables(&path, depth + 1, max_depth, out);
+        } else if is_executable_candidate(&path) {
+            out.push(path.to_string_lossy().to_string());
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn is_executable_candidate(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "exe" | "bat" | "cmd" | "lnk"
+    )
+}
+
+#[cfg(unix)]
+fn is_executable_candidate(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .map(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn list_repo_executables(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<String>, String> {
+    let install_dir = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+        let target = store
+            .repositories
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+        resolve_repo_install_dir(&app, &store.settings, target)
+    };
+
+    let mut executables = Vec::new();
+    collect_executables(&install_dir, 0, 3, &mut executables);
+    executables.sort();
+    Ok(executables)
+}
+
+#[tauri::command]
+pub fn set_repo_executable(
+    state: State<'_, AppState>,
+    id: String,
+    executable_path: Option<String>,
+) -> Result<TrackedRepo, String> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+    let target = store
+        .repositories
+        .iter_mut()
+        .find(|r| r.id == id)
+        .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+    target.executable_path = executable_path
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty());
+
+    let updated = target.clone();
+    state.storage.save(&store)?;
+
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn launch_repo_port(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let exec_path_str = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+        let target = store
+            .repositories
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+        target.executable_path.clone().ok_or_else(|| {
+            "No hay un ejecutable principal configurado para este port.".to_string()
+        })?
+    };
+
+    let exec_path = PathBuf::from(&exec_path_str);
+    if !exec_path.exists() {
+        return Err(format!(
+            "El ejecutable ya no existe: {}",
+            exec_path.display()
+        ));
+    }
+
+    let parent_dir = exec_path.parent().unwrap_or_else(|| Path::new("."));
+
+    #[cfg(target_os = "windows")]
+    {
+        let ext = exec_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+
+        if matches!(ext.as_str(), "bat" | "cmd" | "lnk") {
+            Command::new("cmd")
+                .args(["/C", "start", ""])
+                .arg(&exec_path)
+                .current_dir(parent_dir)
+                .spawn()
+                .map_err(|e| format!("No se pudo ejecutar el port: {e}"))?;
+        } else {
+            Command::new(&exec_path)
+                .current_dir(parent_dir)
+                .spawn()
+                .map_err(|e| format!("No se pudo ejecutar el port: {e}"))?;
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new(&exec_path)
+            .current_dir(parent_dir)
+            .spawn()
+            .map_err(|e| format!("No se pudo ejecutar el port: {e}"))?;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pick_directory(initial_dir: Option<String>) -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(dir) = initial_dir.as_deref().filter(|d| !d.trim().is_empty()) {
+            let path = Path::new(dir);
+            if path.exists() {
+                dialog = dialog.set_directory(path);
+            }
+        }
+        dialog
+            .pick_folder()
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("Error al abrir selector de carpeta: {e}"))
+}
+
+#[tauri::command]
+pub async fn pick_executable_file(initial_dir: Option<String>) -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new();
+        if let Some(dir) = initial_dir.as_deref().filter(|d| !d.trim().is_empty()) {
+            let path = Path::new(dir);
+            if path.exists() {
+                dialog = dialog.set_directory(path);
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            dialog = dialog.add_filter("Ejecutables", &["exe", "bat", "cmd", "lnk"]);
+        }
+        dialog.pick_file().map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("Error al abrir selector de ejecutable: {e}"))
 }

@@ -1,10 +1,38 @@
 import { useEffect, useState } from "react";
 import { api } from "./api/tauri";
 import { AddRepoModal } from "./components/AddRepoModal";
+import { InstallConflictModal } from "./components/InstallConflictModal";
 import { RepoDetail } from "./components/RepoDetail";
+import { SelectExecutableModal } from "./components/SelectExecutableModal";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
-import type { AppSettings, TrackedRepo } from "./types";
+import type {
+  AppSettings,
+  AssetInfo,
+  DownloadProgressEvent,
+  InstallStrategy,
+  TrackedRepo,
+} from "./types";
+
+interface ConflictModalState {
+  repo: TrackedRepo;
+  releaseTag: string;
+  asset: AssetInfo;
+  installPath: string;
+  currentVersion: string | null;
+}
+
+interface ExecModalState {
+  repo: TrackedRepo;
+  launchAfterSave: boolean;
+}
+
+function generateDownloadId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `dl-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
 
 export function App() {
   const [repositories, setRepositories] = useState<TrackedRepo[]>([]);
@@ -12,25 +40,44 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [showSettings, setShowSettings] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [settings, setSettings] = useState<AppSettings>({ githubToken: null });
+  const [settings, setSettings] = useState<AppSettings>({
+    githubToken: null,
+    baseInstallDir: null,
+    deleteZipAfterExtract: true,
+  });
   const [dataDirPath, setDataDirPath] = useState("");
+  const [defaultInstallDir, setDefaultInstallDir] = useState("");
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [isCheckingAll, setIsCheckingAll] = useState(false);
-  const [statusByRepo, setStatusByRepo] = useState<Record<string, string | null>>({});
-  const [errorByRepo, setErrorByRepo] = useState<Record<string, string | null>>({});
+  const [statusByRepo, setStatusByRepo] = useState<
+    Record<string, string | null>
+  >({});
+  const [errorByRepo, setErrorByRepo] = useState<Record<string, string | null>>(
+    {},
+  );
+  const [activeDownloads, setActiveDownloads] = useState<
+    Record<string, DownloadProgressEvent>
+  >({});
+  const [conflictModal, setConflictModal] = useState<ConflictModalState | null>(
+    null,
+  );
+  const [execModal, setExecModal] = useState<ExecModalState | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   useEffect(() => {
     async function bootstrap() {
       try {
-        const [repos, loadedSettings, dirPath] = await Promise.all([
-          api.listRepositories(),
-          api.getSettings(),
-          api.getDataDirPath(),
-        ]);
+        const [repos, loadedSettings, dirPath, defInstallDir] =
+          await Promise.all([
+            api.listRepositories(),
+            api.getSettings(),
+            api.getDataDirPath(),
+            api.getDefaultInstallDir(),
+          ]);
         setRepositories(repos);
         setSettings(loadedSettings);
         setDataDirPath(dirPath);
+        setDefaultInstallDir(defInstallDir);
         if (repos.length > 0) {
           setSelectedId(repos[0].id);
         }
@@ -45,6 +92,35 @@ export function App() {
     void bootstrap();
   }, []);
 
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    api
+      .onDownloadProgress((event) => {
+        setActiveDownloads((prev) => {
+          if (
+            event.stage === "completed" ||
+            event.stage === "cancelled" ||
+            event.stage === "error"
+          ) {
+            const next = { ...prev };
+            delete next[event.repoId];
+            return next;
+          }
+          return { ...prev, [event.repoId]: event };
+        });
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {
+        // Ignore if event listener fails during teardown.
+      });
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
   const selectedRepo = repositories.find((r) => r.id === selectedId) ?? null;
 
   async function handleAddRepo(input: string, alias: string, provider: string) {
@@ -54,7 +130,6 @@ export function App() {
     setShowSettings(false);
     setGlobalError(null);
 
-    // Trigger initial release fetch after adding.
     await handleCheckUpdates(created.id);
   }
 
@@ -162,6 +237,165 @@ export function App() {
     }
   }
 
+  async function startDownload(
+    repo: TrackedRepo,
+    releaseTag: string,
+    asset: AssetInfo,
+    strategy: InstallStrategy,
+  ) {
+    const downloadId = generateDownloadId();
+    setStatusByRepo((prev) => ({ ...prev, [repo.id]: null }));
+    setErrorByRepo((prev) => ({ ...prev, [repo.id]: null }));
+    setActiveDownloads((prev) => ({
+      ...prev,
+      [repo.id]: {
+        downloadId,
+        repoId: repo.id,
+        releaseTag,
+        assetName: asset.name,
+        stage: "downloading",
+        downloadedBytes: 0,
+        totalBytes: asset.size > 0 ? asset.size : null,
+        percentage: 0,
+        speedBytesPerSec: 0,
+        message: "Iniciando descarga...",
+      },
+    }));
+
+    try {
+      const result = await api.downloadAndInstallAsset({
+        downloadId,
+        repoId: repo.id,
+        releaseTag,
+        assetName: asset.name,
+        downloadUrl: asset.downloadUrl,
+        assetSize: asset.size,
+        strategy,
+      });
+      setRepositories((prev) =>
+        prev.map((r) => (r.id === repo.id ? result.repo : r)),
+      );
+      const backupNote = result.backupPath
+        ? ` Backup guardado en ${result.backupPath}.`
+        : "";
+      const extractNote = result.extracted ? " (ZIP descomprimido)." : "";
+      setStatusByRepo((prev) => ({
+        ...prev,
+        [repo.id]: `Instalado ${releaseTag} en ${result.installPath}${extractNote}${backupNote}`,
+      }));
+    } catch (err) {
+      const msg =
+        typeof err === "string"
+          ? err
+          : "Error durante la descarga o instalación.";
+      if (msg.toLowerCase().includes("cancelada")) {
+        setStatusByRepo((prev) => ({ ...prev, [repo.id]: msg }));
+      } else {
+        setErrorByRepo((prev) => ({ ...prev, [repo.id]: msg }));
+      }
+    } finally {
+      setActiveDownloads((prev) => {
+        const next = { ...prev };
+        delete next[repo.id];
+        return next;
+      });
+    }
+  }
+
+  async function handleDownloadAsset(
+    repo: TrackedRepo,
+    releaseTag: string,
+    asset: AssetInfo,
+  ) {
+    setErrorByRepo((prev) => ({ ...prev, [repo.id]: null }));
+    try {
+      const info = await api.checkExistingInstallation(repo.id);
+      if (info.exists) {
+        setConflictModal({
+          repo,
+          releaseTag,
+          asset,
+          installPath: info.installPath,
+          currentVersion: info.currentVersion,
+        });
+        return;
+      }
+      await startDownload(repo, releaseTag, asset, "fresh");
+    } catch (err) {
+      setErrorByRepo((prev) => ({
+        ...prev,
+        [repo.id]:
+          typeof err === "string"
+            ? err
+            : "No se pudo verificar la carpeta de instalación.",
+      }));
+    }
+  }
+
+  async function handleCancelDownload(downloadId: string) {
+    try {
+      await api.cancelDownload(downloadId);
+    } catch (err) {
+      setGlobalError(
+        typeof err === "string" ? err : "No se pudo cancelar la descarga.",
+      );
+    }
+  }
+
+  async function handleOpenFolder(id: string) {
+    setErrorByRepo((prev) => ({ ...prev, [id]: null }));
+    try {
+      await api.openRepoFolder(id);
+    } catch (err) {
+      setErrorByRepo((prev) => ({
+        ...prev,
+        [id]:
+          typeof err === "string" ? err : "No se pudo abrir la carpeta.",
+      }));
+    }
+  }
+
+  async function handleLaunchPort(repo: TrackedRepo) {
+    setErrorByRepo((prev) => ({ ...prev, [repo.id]: null }));
+    if (!repo.executablePath) {
+      setExecModal({ repo, launchAfterSave: true });
+      return;
+    }
+    try {
+      await api.launchRepoPort(repo.id);
+    } catch (err) {
+      const msg =
+        typeof err === "string" ? err : "No se pudo ejecutar el port.";
+      setErrorByRepo((prev) => ({ ...prev, [repo.id]: msg }));
+      setExecModal({ repo, launchAfterSave: true });
+    }
+  }
+
+  async function handleSaveExecutable(
+    executablePath: string,
+    launchNow: boolean,
+  ) {
+    if (!execModal) return;
+    const repoId = execModal.repo.id;
+    const updated = await api.setRepoExecutable(repoId, executablePath);
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === repoId ? updated : r)),
+    );
+    setExecModal(null);
+
+    if (launchNow) {
+      try {
+        await api.launchRepoPort(repoId);
+      } catch (err) {
+        setErrorByRepo((prev) => ({
+          ...prev,
+          [repoId]:
+            typeof err === "string" ? err : "No se pudo ejecutar el port.",
+        }));
+      }
+    }
+  }
+
   async function handleSaveSettings(nextSettings: AppSettings) {
     const saved = await api.saveSettings(nextSettings);
     setSettings(saved);
@@ -192,6 +426,7 @@ export function App() {
           <SettingsView
             settings={settings}
             dataDirPath={dataDirPath}
+            defaultInstallDir={defaultInstallDir}
             onSave={handleSaveSettings}
           />
         ) : selectedRepo ? (
@@ -200,10 +435,22 @@ export function App() {
             isChecking={checkingId === selectedRepo.id || isCheckingAll}
             statusMessage={statusByRepo[selectedRepo.id] ?? null}
             errorMessage={errorByRepo[selectedRepo.id] ?? null}
+            activeDownload={activeDownloads[selectedRepo.id] ?? null}
             onCheckUpdates={(id) => void handleCheckUpdates(id)}
             onRemoveRepo={(id) => void handleRemoveRepo(id)}
             onSetInstalledVersion={(id, ver) =>
               void handleSetInstalledVersion(id, ver)
+            }
+            onDownloadAsset={(repo, tag, asset) =>
+              void handleDownloadAsset(repo, tag, asset)
+            }
+            onCancelDownload={(downloadId) =>
+              void handleCancelDownload(downloadId)
+            }
+            onOpenFolder={(id) => void handleOpenFolder(id)}
+            onLaunchPort={(repo) => void handleLaunchPort(repo)}
+            onConfigureExecutable={(repo) =>
+              setExecModal({ repo, launchAfterSave: false })
             }
           />
         ) : (
@@ -228,6 +475,39 @@ export function App() {
         <AddRepoModal
           onClose={() => setShowAddModal(false)}
           onAdd={handleAddRepo}
+        />
+      )}
+
+      {conflictModal && (
+        <InstallConflictModal
+          repoAlias={conflictModal.repo.alias}
+          assetName={conflictModal.asset.name}
+          releaseTag={conflictModal.releaseTag}
+          installPath={conflictModal.installPath}
+          currentVersion={conflictModal.currentVersion}
+          onClose={() => setConflictModal(null)}
+          onSelect={(strategy) => {
+            const payload = conflictModal;
+            setConflictModal(null);
+            void startDownload(
+              payload.repo,
+              payload.releaseTag,
+              payload.asset,
+              strategy,
+            );
+          }}
+        />
+      )}
+
+      {execModal && (
+        <SelectExecutableModal
+          repoId={execModal.repo.id}
+          repoAlias={execModal.repo.alias}
+          currentExecutable={execModal.repo.executablePath}
+          installPath={execModal.repo.installPath}
+          launchAfterSave={execModal.launchAfterSave}
+          onSave={handleSaveExecutable}
+          onClose={() => setExecModal(null)}
         />
       )}
     </div>

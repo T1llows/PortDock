@@ -1,6 +1,6 @@
-# PortDock — Project State (Fase 1)
+# PortDock — Project State (Fase 2)
 
-Aplicación de escritorio en **Rust + Tauri v2** para monitorear y descargar Releases de repositorios con arquitectura modular basada en el trait `ReleaseProvider`.
+Aplicación de escritorio en **Rust + Tauri v2** para monitorear, descargar, descomprimir, respaldar y ejecutar Releases de repositorios con arquitectura modular basada en el trait `ReleaseProvider`.
 
 ## 1. Estructura de carpetas
 
@@ -22,7 +22,9 @@ PortDock/
 │   │   ├── Sidebar.tsx
 │   │   ├── AddRepoModal.tsx
 │   │   ├── RepoDetail.tsx
-│   │   └── SettingsView.tsx
+│   │   ├── SettingsView.tsx
+│   │   ├── InstallConflictModal.tsx
+│   │   └── SelectExecutableModal.tsx
 │   ├── styles/
 │   │   └── app.css
 │   └── types/
@@ -40,6 +42,8 @@ PortDock/
         ├── lib.rs
         ├── commands.rs
         ├── storage.rs
+        ├── archive.rs
+        ├── downloader.rs
         └── providers/
             ├── mod.rs
             └── github.rs
@@ -71,19 +75,6 @@ pub trait ReleaseProvider: Send + Sync {
 }
 ```
 
-### Structs y enums agnósticos de plataforma
-
-- `ProviderKind`: `GitHub` (serializado como `"github"`). Extensible para `GitLab`, `Codeberg`/`Gitea`, etc.
-- `RepoRef { owner, repo }`: coordenadas normalizadas parseadas con `parse_repo_input` (acepta `owner/repo`, URL completa, `.git`, `/releases/...`).
-- `AssetInfo { id, name, size, downloadUrl, contentType, downloadCount }`
-- `ReleaseInfo { id, tagName, name, body, htmlUrl, publishedAt, prerelease, draft, assets }`
-- `ReadmeInfo { content, htmlUrl }`
-- `FetchReleasesResult`:
-  - `Modified { releases: Vec<ReleaseInfo>, etag: Option<String> }`
-  - `NotModified` (cuando el proveedor devuelve `304 Not Modified`)
-- `ProviderError`: `Http`, `RateLimited { reset_at }`, `Unauthorized`, `NotFound`, `ApiError { status, message }`, `InvalidRepository`, `UnsupportedProvider`.
-- `ProviderRegistry`: registro central que mapea `ProviderKind -> Arc<dyn ReleaseProvider>`.
-
 ### Implementación actual
 
 - `GitHubProvider` (`src-tauri/src/providers/github.rs`):
@@ -93,7 +84,22 @@ pub trait ReleaseProvider: Send + Sync {
   - Soporte opcional de `Authorization: Bearer <PAT>`.
   - Detección de `401 Unauthorized`, `403` con `x-ratelimit-remaining: 0` (incluye `x-ratelimit-reset`) y `404 Not Found`.
 
-## 3. Comandos Tauri registrados (`src-tauri/src/commands.rs`)
+## 3. Descargas, descompresión automática y backups (Fase 2)
+
+- **Streaming downloader (`src-tauri/src/downloader.rs`)**:
+  - Descarga asíncrona en streaming con `reqwest` + `futures_util::StreamExt` hacia `<base_install_dir>/_downloads/`.
+  - Emite el evento Tauri `download-progress` con `downloadId`, `repoId`, `releaseTag`, `assetName`, `stage` (`downloading`, `backingUp`, `extracting`, `completed`, `cancelled`, `error`), `downloadedBytes`, `totalBytes`, `percentage`, `speedBytesPerSec` y `message`.
+  - Cancelación en tiempo real mediante `AtomicBool` registrado por `download_id` en `AppState::active_downloads`.
+  - Carpeta base por defecto: `<Desktop>/GTA6_Ports/` (editable en Ajustes con selector nativo vía `rfd`).
+- **Archivo y backups (`src-tauri/src/archive.rs`)**:
+  - Descompresión automática de archivos `.zip` usando el crate `zip` dentro de `tokio::task::spawn_blocking` (sin bloquear la UI).
+  - `detect_redundant_root_dir`: detecta si el `.zip` trae una única carpeta raíz redundante (ignorando `__MACOSX` y `.DS_Store`) y evita el anidamiento `Port1/Port1/`. También rechaza `..` / `.` como raíz (protección Zip Slip).
+  - Opción en Ajustes `deleteZipAfterExtract` (activada por defecto: `true`) para borrar el `.zip` temporal tras extraer correctamente.
+  - Si ya existe una instalación previa en la carpeta del port, el frontend muestra `InstallConflictModal` con 2 opciones:
+    - **Reemplazar versión anterior** (`replace`).
+    - **Guardar backup e instalación limpia** (`backup`): mueve la versión anterior a `<base_install_dir>/_backups/<repo>_<version>_<YYYYMMDD_HHMMSS>/` (con fallback copia + borrado entre volúmenes) y extrae la nueva en una carpeta limpia.
+
+## 4. Comandos Tauri registrados (`src-tauri/src/commands.rs`)
 
 | Comando | Parámetros | Retorno | Descripción |
 | --- | --- | --- | --- |
@@ -104,15 +110,25 @@ pub trait ReleaseProvider: Send + Sync {
 | `check_all_updates` | — | `Vec<CheckAllItem>` | Consulta actualizaciones para todos los repositorios registrados. |
 | `set_installed_version` | `id: String`, `version?: String` | `TrackedRepo` | Marca/desmarca la versión instalada y recalcula `hasUpdate`. |
 | `fetch_repo_readme` | `id: String` | `Option<ReadmeInfo>` | Obtiene el README raw del repositorio vía `ReleaseProvider`. |
-| `get_settings` | — | `AppSettings` | Obtiene los ajustes locales (incluyendo PAT opcional). |
+| `get_settings` | — | `AppSettings` | Obtiene los ajustes locales (PAT, carpeta base, borrar ZIP). |
 | `save_settings` | `settings: AppSettings` | `AppSettings` | Guarda los ajustes en el directorio de datos de la app. |
 | `get_data_dir_path` | — | `String` | Devuelve la ruta absoluta del directorio local de datos. |
+| `get_default_install_dir` | — | `String` | Resuelve la carpeta base por defecto `<Desktop>/GTA6_Ports`. |
+| `check_existing_installation` | `repoId: String` | `ExistingInstallInfo` | Verifica si la carpeta de instalación del port ya tiene archivos. |
+| `download_and_install_asset` | `downloadId`, `repoId`, `releaseTag`, `assetName`, `downloadUrl`, `assetSize`, `strategy` | `DownloadResult` | Descarga en streaming, opcionalmente respalda, extrae `.zip` y actualiza el estado. |
+| `cancel_download` | `downloadId: String` | `()` | Señaliza cancelación para una descarga activa. |
+| `open_repo_folder` | `id: String` | `String` | Crea (si no existe) y abre la carpeta del port en el explorador del SO. |
+| `list_repo_executables` | `id: String` | `Vec<String>` | Escanea la carpeta del port (profundidad 3) buscando ejecutables candidatos. |
+| `set_repo_executable` | `id: String`, `executablePath?: String` | `TrackedRepo` | Guarda o limpia la ruta del ejecutable principal recordado. |
+| `launch_repo_port` | `id: String` | `()` | Ejecuta el port recordado con `current_dir` en su carpeta padre. |
+| `pick_directory` | `initialDir?: String` | `Option<String>` | Abre diálogo nativo para seleccionar carpeta (`rfd`). |
+| `pick_executable_file` | `initialDir?: String` | `Option<String>` | Abre diálogo nativo para seleccionar ejecutable (`rfd`). |
 
-## 4. Persistencia local (`src-tauri/src/storage.rs`)
+## 5. Persistencia local (`src-tauri/src/storage.rs`)
 
 - Ubicación: `<app_data_dir>/portdock_state.json` (resuelto en tiempo de ejecución por Tauri `app.path().app_data_dir()`; nunca dentro del repositorio Git).
 - Escritura atómica mediante archivo temporal `.tmp` + `rename`.
-- Estructura JSON:
+- Estructura JSON (compatible hacia atrás con Fase 1 mediante `#[serde(default)]`):
   ```json
   {
     "repositories": [
@@ -127,32 +143,34 @@ pub trait ReleaseProvider: Send + Sync {
         "latestVersion": "v1.1.0",
         "hasUpdate": true,
         "lastCheckedAt": "2026-12-24T03:00:00Z",
-        "cachedReleases": []
+        "cachedReleases": [],
+        "installPath": "C:\\Users\\...\\Desktop\\GTA6_Ports\\repo",
+        "executablePath": "C:\\Users\\...\\Desktop\\GTA6_Ports\\repo\\game.exe"
       }
     ],
     "settings": {
-      "githubToken": null
+      "githubToken": null,
+      "baseInstallDir": null,
+      "deleteZipAfterExtract": true
     }
   }
   ```
 
-## 5. Verificación Fase 1
+## 6. Verificación Fase 2
 
 - `cargo fmt --check`: ✅ OK
-- `cargo check`: ✅ OK
 - `cargo clippy --all-targets -- -D warnings`: ✅ OK
-- `cargo test`: ✅ 4 passed, 0 failed (`parse_repo_input`)
+- `cargo test`: ✅ 13 passed, 0 failed (`providers::tests` — 5 tests; `archive::tests` — 8 tests incluyendo Zip Slip y flattening de carpeta raíz redundante)
+- `cargo check`: ✅ OK
 - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK
-- `npm.cmd run tauri dev`: Verificado (compilación de Vite + Rust/Tauri dev)
 
-> **Nota de entorno Windows:** En este equipo, Visual Studio 18 BuildTools (MSVC `14.52.37025` + Windows SDK `10.0.26100.0`) requiere ejecutar `vcvars64.bat` en entornos donde el descubrimiento COM de `vswhere` está restringido, y PowerShell usa `npm.cmd`/`npx.cmd` debido a la ExecutionPolicy local.
+> **Nota de entorno Windows:** Visual Studio 18 BuildTools (`vcvars64.bat`) se usa para proveer `cl.exe`/`link.exe` al compilar crates nativos (`ring`, `zip`, `rfd`) y PowerShell usa `npm.cmd`/`npx.cmd` debido a la ExecutionPolicy local.
 
-## 6. Pendientes — Fase 2
+## 7. Pendientes — Próximas fases
 
-- Descarga nativa de assets desde Rust con barra de progreso, cancelación y selección de carpeta destino.
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
 - Pestaña/vista de README renderizado en el panel principal usando `fetch_repo_readme`.
 - Nuevos proveedores implementando `ReleaseProvider`: `GitLabProvider` y `GiteaProvider` (Codeberg).
-- Edición de alias y gestión de carpetas locales de instalación por repositorio.
+- Edición de alias desde la UI.
 - Notificaciones de escritorio cuando se detecten nuevas releases.
 - (Fase 4) Rediseño visual con tema inspirado en GTA 6.

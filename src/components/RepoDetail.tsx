@@ -1,22 +1,50 @@
-import { Check, ExternalLink, Package, RefreshCw, Trash2 } from "lucide-react";
-import type { TrackedRepo } from "../types";
+import {
+  Check,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  Package,
+  Play,
+  RefreshCw,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { AssetInfo, DownloadProgressEvent, TrackedRepo } from "../types";
 
 interface RepoDetailProps {
   repo: TrackedRepo;
   isChecking: boolean;
   statusMessage: string | null;
   errorMessage: string | null;
+  activeDownload: DownloadProgressEvent | null;
   onCheckUpdates: (id: string) => void;
   onRemoveRepo: (id: string) => void;
   onSetInstalledVersion: (id: string, version: string | null) => void;
+  onDownloadAsset: (
+    repo: TrackedRepo,
+    releaseTag: string,
+    asset: AssetInfo,
+  ) => void;
+  onCancelDownload: (downloadId: string) => void;
+  onOpenFolder: (id: string) => void;
+  onLaunchPort: (repo: TrackedRepo) => void;
+  onConfigureExecutable: (repo: TrackedRepo) => void;
 }
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
-  const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const idx = Math.min(
+    Math.floor(Math.log(bytes) / Math.log(1024)),
+    units.length - 1,
+  );
   const value = bytes / Math.pow(1024, idx);
   return `${value.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function formatDate(iso: string | null): string {
@@ -29,15 +57,44 @@ function formatDate(iso: string | null): string {
   });
 }
 
+function getStageLabel(stage: DownloadProgressEvent["stage"]): string {
+  switch (stage) {
+    case "downloading":
+      return "Descargando";
+    case "backingUp":
+      return "Guardando backup";
+    case "extracting":
+      return "Descomprimiendo";
+    case "completed":
+      return "Completado";
+    case "cancelled":
+      return "Cancelado";
+    case "error":
+      return "Error";
+  }
+}
+
 export function RepoDetail({
   repo,
   isChecking,
   statusMessage,
   errorMessage,
+  activeDownload,
   onCheckUpdates,
   onRemoveRepo,
   onSetInstalledVersion,
+  onDownloadAsset,
+  onCancelDownload,
+  onOpenFolder,
+  onLaunchPort,
+  onConfigureExecutable,
 }: RepoDetailProps) {
+  const isDownloading =
+    activeDownload !== null &&
+    (activeDownload.stage === "downloading" ||
+      activeDownload.stage === "backingUp" ||
+      activeDownload.stage === "extracting");
+
   return (
     <section className="detail-panel">
       <header className="detail-header">
@@ -46,7 +103,9 @@ export function RepoDetail({
             <h1>{repo.alias}</h1>
             <span className="badge badge-provider">{repo.provider}</span>
             {repo.hasUpdate && (
-              <span className="badge badge-update">Actualización pendiente</span>
+              <span className="badge badge-update">
+                Actualización pendiente
+              </span>
             )}
           </div>
           <p className="detail-slug">
@@ -55,6 +114,42 @@ export function RepoDetail({
         </div>
 
         <div className="detail-header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onOpenFolder(repo.id)}
+            title={repo.installPath ?? "Abrir carpeta de instalación"}
+          >
+            <FolderOpen size={15} />
+            Abrir carpeta
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-success"
+            onClick={() => onLaunchPort(repo)}
+            title={
+              repo.executablePath
+                ? `Ejecutar ${repo.executablePath}`
+                : "Elegir ejecutable y lanzar port"
+            }
+          >
+            <Play size={15} />
+            Ejecutar Port
+          </button>
+
+          {repo.executablePath && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              onClick={() => onConfigureExecutable(repo)}
+              title="Cambiar ejecutable principal"
+              aria-label="Cambiar ejecutable principal"
+            >
+              <SlidersHorizontal size={15} />
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-primary"
@@ -97,6 +192,53 @@ export function RepoDetail({
         </div>
       </div>
 
+      {isDownloading && activeDownload && (
+        <div className="download-card">
+          <div className="download-card-top">
+            <div className="download-title">
+              <strong>
+                {getStageLabel(activeDownload.stage)}: {activeDownload.assetName}
+              </strong>
+              <span className="badge badge-tag">
+                {activeDownload.releaseTag}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => onCancelDownload(activeDownload.downloadId)}
+            >
+              <X size={14} />
+              Cancelar
+            </button>
+          </div>
+
+          <div className="progress-track">
+            <div
+              className="progress-fill"
+              style={{
+                width: `${Math.max(0, Math.min(100, activeDownload.percentage))}%`,
+              }}
+            />
+          </div>
+
+          <div className="download-meta">
+            <span>{activeDownload.percentage.toFixed(1)}%</span>
+            <span>
+              {formatMb(activeDownload.downloadedBytes)}
+              {activeDownload.totalBytes
+                ? ` / ${formatMb(activeDownload.totalBytes)}`
+                : ""}
+            </span>
+            <span>
+              {activeDownload.stage === "downloading"
+                ? `${formatMb(activeDownload.speedBytesPerSec)}/s`
+                : activeDownload.message ?? ""}
+            </span>
+          </div>
+        </div>
+      )}
+
       {statusMessage && <p className="alert alert-info">{statusMessage}</p>}
       {errorMessage && <p className="alert alert-error">{errorMessage}</p>}
 
@@ -125,15 +267,21 @@ export function RepoDetail({
                     <div>
                       <div className="release-title-row">
                         <h3>{release.name}</h3>
-                        <span className="badge badge-tag">{release.tagName}</span>
+                        <span className="badge badge-tag">
+                          {release.tagName}
+                        </span>
                         {release.prerelease && (
-                          <span className="badge badge-prerelease">Pre-release</span>
+                          <span className="badge badge-prerelease">
+                            Pre-release
+                          </span>
                         )}
                         {release.draft && (
                           <span className="badge badge-prerelease">Draft</span>
                         )}
                         {isInstalled && (
-                          <span className="badge badge-installed">Instalada</span>
+                          <span className="badge badge-installed">
+                            Instalada
+                          </span>
                         )}
                       </div>
                       <span className="release-date">
@@ -193,14 +341,17 @@ export function RepoDetail({
                               {asset.downloadCount !== null && (
                                 <span>{asset.downloadCount} desc.</span>
                               )}
-                              <a
-                                href={asset.downloadUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="asset-link"
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={isDownloading}
+                                onClick={() =>
+                                  onDownloadAsset(repo, release.tagName, asset)
+                                }
                               >
+                                <Download size={13} />
                                 Descargar
-                              </a>
+                              </button>
                             </div>
                           </li>
                         ))}

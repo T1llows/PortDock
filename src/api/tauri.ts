@@ -1,8 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppSettings,
   CheckAllItem,
   CheckUpdateResponse,
+  DownloadProgressEvent,
+  DownloadResult,
+  ExistingInstallInfo,
+  InstallStrategy,
   ReadmeInfo,
   TrackedRepo,
 } from "../types";
@@ -57,5 +62,70 @@ export const api = {
 
   getDataDirPath(): Promise<string> {
     return invoke<string>("get_data_dir_path");
+  },
+
+  getDefaultInstallDir(): Promise<string> {
+    return invoke<string>("get_default_install_dir");
+  },
+
+  checkExistingInstallation(repoId: string): Promise<ExistingInstallInfo> {
+    return invoke<ExistingInstallInfo>("check_existing_installation", {
+      repoId,
+    });
+  },
+
+  downloadAndInstallAsset(params: {
+    downloadId: string;
+    repoId: string;
+    releaseTag: string;
+    assetName: string;
+    downloadUrl: string;
+    assetSize: number;
+    strategy: InstallStrategy;
+  }): Promise<DownloadResult> {
+    return invoke<DownloadResult>("download_and_install_asset", params);
+  },
+
+  cancelDownload(downloadId: string): Promise<void> {
+    return invoke<void>("cancel_download", { downloadId });
+  },
+
+  onDownloadProgress(
+    handler: (event: DownloadProgressEvent) => void,
+  ): Promise<UnlistenFn> {
+    return listen<DownloadProgressEvent>("download-progress", (ev) => {
+      handler(ev.payload);
+    });
+  },
+
+  openRepoFolder(id: string): Promise<string> {
+    return invoke<string>("open_repo_folder", { id });
+  },
+
+  listRepoExecutables(id: string): Promise<string[]> {
+    return invoke<string[]>("list_repo_executables", { id });
+  },
+
+  setRepoExecutable(
+    id: string,
+    executablePath: string | null,
+  ): Promise<TrackedRepo> {
+    return invoke<TrackedRepo>("set_repo_executable", { id, executablePath });
+  },
+
+  launchRepoPort(id: string): Promise<void> {
+    return invoke<void>("launch_repo_port", { id });
+  },
+
+  pickDirectory(initialDir?: string | null): Promise<string | null> {
+    return invoke<string | null>("pick_directory", {
+      initialDir: initialDir || null,
+    });
+  },
+
+  pickExecutableFile(initialDir?: string | null): Promise<string | null> {
+    return invoke<string | null>("pick_executable_file", {
+      initialDir: initialDir || null,
+    });
   },
 };

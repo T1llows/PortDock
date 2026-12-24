@@ -38,10 +38,14 @@ export interface TrackedRepo {
   hasUpdate: boolean;
   lastCheckedAt: string | null;
   cachedReleases: ReleaseInfo[];
+  installPath: string | null;
+  executablePath: string | null;
 }
 
 export interface AppSettings {
   githubToken: string | null;
+  baseInstallDir: string | null;
+  deleteZipAfterExtract: boolean;
 }
 
 export interface CheckUpdateResponse {
@@ -54,4 +58,40 @@ export interface CheckAllItem {
   repo: TrackedRepo | null;
   notModified: boolean;
   error: string | null;
+}
+
+export type InstallStrategy = "fresh" | "replace" | "backup";
+
+export type DownloadStage =
+  | "downloading"
+  | "backingUp"
+  | "extracting"
+  | "completed"
+  | "cancelled"
+  | "error";
+
+export interface DownloadProgressEvent {
+  downloadId: string;
+  repoId: string;
+  releaseTag: string;
+  assetName: string;
+  stage: DownloadStage;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percentage: number;
+  speedBytesPerSec: number;
+  message: string | null;
+}
+
+export interface ExistingInstallInfo {
+  exists: boolean;
+  installPath: string;
+  currentVersion: string | null;
+}
+
+export interface DownloadResult {
+  repo: TrackedRepo;
+  installPath: string;
+  backupPath: string | null;
+  extracted: boolean;
 }

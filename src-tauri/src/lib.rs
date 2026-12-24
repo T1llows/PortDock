@@ -1,7 +1,10 @@
+pub mod archive;
 pub mod commands;
+pub mod downloader;
 pub mod providers;
 pub mod storage;
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::Manager;
 
@@ -25,6 +28,7 @@ pub fn run() {
                 storage,
                 providers: ProviderRegistry::new(),
                 store: Mutex::new(initial_store),
+                active_downloads: Mutex::new(HashMap::new()),
             });
 
             Ok(())
@@ -40,6 +44,16 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::get_data_dir_path,
+            commands::get_default_install_dir,
+            commands::check_existing_installation,
+            commands::download_and_install_asset,
+            commands::cancel_download,
+            commands::open_repo_folder,
+            commands::list_repo_executables,
+            commands::set_repo_executable,
+            commands::launch_repo_port,
+            commands::pick_directory,
+            commands::pick_executable_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PortDock");
