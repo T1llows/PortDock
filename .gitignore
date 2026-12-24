@@ -1,0 +1,30 @@
+# Rust / Tauri build artifacts
+target/
+src-tauri/target/
+
+# Frontend dependencies & build output
+node_modules/
+dist/
+.vite/
+
+# Environment & secrets
+.env
+.env.*
+*.local
+*.token
+*.key
+*.pem
+secrets/
+
+# Local app state / config / tokens
+portdock_state.json
+settings.json
+config.local.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.vscode/
+.idea/

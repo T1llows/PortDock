@@ -1,0 +1,247 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use reqwest::header::{AUTHORIZATION, ETAG, IF_NONE_MATCH, USER_AGENT};
+use reqwest::{Client, StatusCode};
+use serde::Deserialize;
+
+use super::{
+    AssetInfo, FetchReleasesResult, ProviderError, ProviderKind, ReadmeInfo, ReleaseInfo,
+    ReleaseProvider,
+};
+
+const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
+const USER_AGENT_VALUE: &str = "PortDock/0.1.0";
+const GITHUB_API_VERSION: &str = "2022-11-28";
+
+/// [`ReleaseProvider`] implementation for the GitHub REST API v3.
+/// Supports conditional requests via `ETag` / `If-None-Match` so `304 Not Modified`
+/// responses do not consume GitHub API rate limit quota.
+pub struct GitHubProvider {
+    client: Client,
+    api_base: String,
+}
+
+impl GitHubProvider {
+    pub fn new() -> Self {
+        Self::with_api_base(DEFAULT_GITHUB_API_BASE)
+    }
+
+    pub fn with_api_base(api_base: impl Into<String>) -> Self {
+        let client = Client::builder()
+            .build()
+            .expect("failed to build reqwest client");
+        Self {
+            client,
+            api_base: api_base.into().trim_end_matches('/').to_string(),
+        }
+    }
+
+    fn apply_auth(req: reqwest::RequestBuilder, token: Option<&str>) -> reqwest::RequestBuilder {
+        if let Some(t) = token.map(str::trim).filter(|t| !t.is_empty()) {
+            req.header(AUTHORIZATION, format!("Bearer {t}"))
+        } else {
+            req
+        }
+    }
+
+    fn map_rate_limit_reset(headers: &reqwest::header::HeaderMap) -> Option<String> {
+        let raw = headers.get("x-ratelimit-reset")?.to_str().ok()?;
+        let timestamp = raw.parse::<i64>().ok()?;
+        DateTime::<Utc>::from_timestamp(timestamp, 0).map(|dt| dt.to_rfc3339())
+    }
+
+    async fn handle_error_response(response: reqwest::Response, context: &str) -> ProviderError {
+        let status = response.status();
+        let headers = response.headers().clone();
+
+        if status == StatusCode::UNAUTHORIZED {
+            return ProviderError::Unauthorized;
+        }
+
+        if status == StatusCode::FORBIDDEN {
+            let remaining = headers
+                .get("x-ratelimit-remaining")
+                .and_then(|v| v.to_str().ok());
+            if remaining == Some("0") {
+                return ProviderError::RateLimited {
+                    reset_at: Self::map_rate_limit_reset(&headers),
+                };
+            }
+        }
+
+        if status == StatusCode::NOT_FOUND {
+            return ProviderError::NotFound(context.to_string());
+        }
+
+        let message = response
+            .json::<GitHubErrorBody>()
+            .await
+            .map(|e| e.message)
+            .unwrap_or_else(|_| status.to_string());
+
+        ProviderError::ApiError {
+            status: status.as_u16(),
+            message,
+        }
+    }
+}
+
+impl Default for GitHubProvider {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl ReleaseProvider for GitHubProvider {
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::GitHub
+    }
+
+    async fn fetch_releases(
+        &self,
+        owner: &str,
+        repo: &str,
+        etag: Option<&str>,
+        token: Option<&str>,
+    ) -> Result<FetchReleasesResult, ProviderError> {
+        let url = format!("{}/repos/{owner}/{repo}/releases", self.api_base);
+
+        let mut req = self
+            .client
+            .get(&url)
+            .header(USER_AGENT, USER_AGENT_VALUE)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", GITHUB_API_VERSION);
+
+        if let Some(tag) = etag.map(str::trim).filter(|s| !s.is_empty()) {
+            req = req.header(IF_NONE_MATCH, tag);
+        }
+
+        req = Self::apply_auth(req, token);
+
+        let response = req.send().await?;
+
+        if response.status() == StatusCode::NOT_MODIFIED {
+            return Ok(FetchReleasesResult::NotModified);
+        }
+
+        if !response.status().is_success() {
+            return Err(Self::handle_error_response(response, &format!("{owner}/{repo}")).await);
+        }
+
+        let new_etag = response
+            .headers()
+            .get(ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(ToOwned::to_owned);
+
+        let gh_releases = response.json::<Vec<GitHubRelease>>().await?;
+        let releases = gh_releases
+            .into_iter()
+            .map(ReleaseInfo::from)
+            .collect::<Vec<_>>();
+
+        Ok(FetchReleasesResult::Modified {
+            releases,
+            etag: new_etag,
+        })
+    }
+
+    async fn fetch_readme(
+        &self,
+        owner: &str,
+        repo: &str,
+        token: Option<&str>,
+    ) -> Result<Option<ReadmeInfo>, ProviderError> {
+        let url = format!("{}/repos/{owner}/{repo}/readme", self.api_base);
+
+        let mut req = self
+            .client
+            .get(&url)
+            .header(USER_AGENT, USER_AGENT_VALUE)
+            .header("Accept", "application/vnd.github.raw+json")
+            .header("X-GitHub-Api-Version", GITHUB_API_VERSION);
+
+        req = Self::apply_auth(req, token);
+
+        let response = req.send().await?;
+
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+
+        if !response.status().is_success() {
+            return Err(
+                Self::handle_error_response(response, &format!("{owner}/{repo} README")).await,
+            );
+        }
+
+        let content = response.text().await?;
+        Ok(Some(ReadmeInfo {
+            content,
+            html_url: None,
+        }))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubErrorBody {
+    message: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubAsset {
+    id: u64,
+    name: String,
+    size: u64,
+    browser_download_url: String,
+    content_type: Option<String>,
+    download_count: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubRelease {
+    id: u64,
+    tag_name: String,
+    name: Option<String>,
+    body: Option<String>,
+    html_url: String,
+    published_at: Option<String>,
+    prerelease: bool,
+    draft: bool,
+    assets: Vec<GitHubAsset>,
+}
+
+impl From<GitHubAsset> for AssetInfo {
+    fn from(asset: GitHubAsset) -> Self {
+        Self {
+            id: asset.id.to_string(),
+            name: asset.name,
+            size: asset.size,
+            download_url: asset.browser_download_url,
+            content_type: asset.content_type,
+            download_count: asset.download_count,
+        }
+    }
+}
+
+impl From<GitHubRelease> for ReleaseInfo {
+    fn from(release: GitHubRelease) -> Self {
+        let fallback_name = release.tag_name.clone();
+        Self {
+            id: release.id.to_string(),
+            tag_name: release.tag_name,
+            name: release
+                .name
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or(fallback_name),
+            body: release.body,
+            html_url: release.html_url,
+            published_at: release.published_at,
+            prerelease: release.prerelease,
+            draft: release.draft,
+            assets: release.assets.into_iter().map(AssetInfo::from).collect(),
+        }
+    }
+}
