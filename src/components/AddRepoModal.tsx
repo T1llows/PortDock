@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
+import { useExitTransition } from "../hooks/useExitTransition";
 
 interface AddRepoModalProps {
   onClose: () => void;
@@ -7,6 +8,7 @@ interface AddRepoModalProps {
 }
 
 export function AddRepoModal({ onClose, onAdd }: AddRepoModalProps) {
+  const { closing, requestClose } = useExitTransition(onClose);
   const [input, setInput] = useState("");
   const [alias, setAlias] = useState("");
   const [provider, setProvider] = useState("github");
@@ -24,7 +26,7 @@ export function AddRepoModal({ onClose, onAdd }: AddRepoModalProps) {
     setError(null);
     try {
       await onAdd(input.trim(), alias.trim(), provider);
-      onClose();
+      requestClose();
     } catch (err) {
       setError(typeof err === "string" ? err : "No se pudo agregar el repositorio.");
     } finally {
@@ -33,14 +35,18 @@ export function AddRepoModal({ onClose, onAdd }: AddRepoModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
+    <div
+      className={`modal-backdrop ${closing ? "is-closing" : ""}`}
+      role="dialog"
+      aria-modal="true"
+    >
       <div className="modal">
         <div className="modal-header">
           <h2>Agregar repositorio</h2>
           <button
             type="button"
             className="btn btn-icon btn-ghost"
-            onClick={onClose}
+            onClick={() => requestClose()}
             aria-label="Cerrar modal"
           >
             <X size={16} />
@@ -88,7 +94,7 @@ export function AddRepoModal({ onClose, onAdd }: AddRepoModalProps) {
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={onClose}
+              onClick={() => requestClose()}
               disabled={submitting}
             >
               Cancelar

@@ -50,10 +50,28 @@ export interface TrackedRepo {
   executablePath: string | null;
 }
 
+export interface AppearanceSettings {
+  presetId: string;
+  primaryColor: string | null;
+  secondaryColor: string | null;
+}
+
 export interface AppSettings {
   githubToken: string | null;
   baseInstallDir: string | null;
   deleteZipAfterExtract: boolean;
+  closeToTray: boolean;
+  minimizeToTray: boolean;
+  backgroundCheckEnabled: boolean;
+  checkIntervalMinutes: number;
+  notificationsEnabled: boolean;
+  appearance: AppearanceSettings;
+}
+
+export interface UpdateFoundEvent {
+  repoId: string;
+  alias: string;
+  version: string;
 }
 
 export interface ReadmeResponse {

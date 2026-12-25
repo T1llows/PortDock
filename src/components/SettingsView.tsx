@@ -1,13 +1,62 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Eye, EyeOff, Folder, FolderOpen, RotateCcw, Save, Trash2 } from "lucide-react";
 import { api } from "../api/tauri";
-import type { AppSettings } from "../types";
+import type { AppearanceSettings, AppSettings } from "../types";
+import { AppearancePanel } from "./AppearancePanel";
 
 interface SettingsViewProps {
   settings: AppSettings;
   dataDirPath: string;
   defaultInstallDir: string;
   onSave: (settings: AppSettings) => Promise<void>;
+  onAppearanceChange: (appearance: AppearanceSettings) => void;
+  onNotify: (kind: "success" | "error", title: string, message?: string) => void;
+}
+
+const INTERVAL_OPTIONS = [5, 15, 30, 60, 120, 360, 720, 1440];
+
+function formatInterval(minutes: number): string {
+  if (minutes < 60) return `Cada ${minutes} minutos`;
+  if (minutes === 60) return "Cada hora";
+  if (minutes % 60 === 0 && minutes < 1440) return `Cada ${minutes / 60} horas`;
+  if (minutes === 1440) return "Una vez al día";
+  return `Cada ${minutes} minutos`;
+}
+
+interface SwitchRowProps {
+  title: string;
+  description: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+function SwitchRow({
+  title,
+  description,
+  checked,
+  disabled,
+  onChange,
+}: SwitchRowProps) {
+  return (
+    <label className="switch-row">
+      <span className="switch-text">
+        <strong>{title}</strong>
+        <small>{description}</small>
+      </span>
+      <span className="switch">
+        <input
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span className="switch-track" aria-hidden="true" />
+        <span className="switch-thumb" aria-hidden="true" />
+      </span>
+    </label>
+  );
 }
 
 export function SettingsView({
@@ -15,6 +64,8 @@ export function SettingsView({
   dataDirPath,
   defaultInstallDir,
   onSave,
+  onAppearanceChange,
+  onNotify,
 }: SettingsViewProps) {
   const [token, setToken] = useState(settings.githubToken ?? "");
   const [baseInstallDir, setBaseInstallDir] = useState(
@@ -28,11 +79,61 @@ export function SettingsView({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [autostart, setAutostart] = useState(false);
+  const [autostartBusy, setAutostartBusy] = useState(false);
+
+  // Only resync the form drafts when these specific fields change, so live
+  // appearance updates never discard unsaved edits.
   useEffect(() => {
     setToken(settings.githubToken ?? "");
     setBaseInstallDir(settings.baseInstallDir ?? "");
     setDeleteZipAfterExtract(settings.deleteZipAfterExtract);
-  }, [settings]);
+  }, [
+    settings.githubToken,
+    settings.baseInstallDir,
+    settings.deleteZipAfterExtract,
+  ]);
+
+  useEffect(() => {
+    api
+      .getAutostart()
+      .then(setAutostart)
+      .catch(() => setAutostart(false));
+  }, []);
+
+  async function patchSettings(patch: Partial<AppSettings>) {
+    try {
+      await onSave({ ...settings, ...patch });
+      onNotify("success", "Ajustes guardados");
+    } catch (err) {
+      onNotify(
+        "error",
+        "No se pudieron guardar los ajustes",
+        typeof err === "string" ? err : undefined,
+      );
+    }
+  }
+
+  async function handleAutostart(enabled: boolean) {
+    setAutostartBusy(true);
+    try {
+      const actual = await api.setAutostart(enabled);
+      setAutostart(actual);
+      onNotify(
+        "success",
+        actual ? "Inicio con el sistema activado" : "Inicio con el sistema desactivado",
+        actual ? "PortDock arrancará directo en la bandeja." : undefined,
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        "No se pudo cambiar el inicio con el sistema",
+        typeof err === "string" ? err : undefined,
+      );
+    } finally {
+      setAutostartBusy(false);
+    }
+  }
 
   async function handleBrowseBaseDir() {
     setError(null);
@@ -59,6 +160,7 @@ export function SettingsView({
     setError(null);
     try {
       await onSave({
+        ...settings,
         githubToken: token.trim() || null,
         baseInstallDir: baseInstallDir.trim() || null,
         deleteZipAfterExtract,
@@ -80,6 +182,7 @@ export function SettingsView({
     setError(null);
     try {
       await onSave({
+        ...settings,
         githubToken: null,
         baseInstallDir: baseInstallDir.trim() || null,
         deleteZipAfterExtract,
@@ -95,7 +198,7 @@ export function SettingsView({
   }
 
   return (
-    <section className="detail-panel">
+    <section className="detail-panel anim-rise">
       <header className="detail-header">
         <div>
           <h1>Ajustes</h1>
@@ -105,6 +208,83 @@ export function SettingsView({
         </div>
       </header>
 
+      <AppearancePanel
+        appearance={settings.appearance}
+        onChange={onAppearanceChange}
+      />
+
+      <div className="settings-card">
+        <h2>Segundo plano y bandeja</h2>
+        <p className="settings-description">
+          PortDock puede quedarse en la bandeja del sistema (iconos ocultos)
+          usando solo el backend ligero de Rust, y avisarte con una
+          notificación nativa cuando salga una nueva release.
+        </p>
+
+        <SwitchRow
+          title="Cerrar a la bandeja"
+          description="Al cerrar la ventana, PortDock se oculta en la bandeja en lugar de salir."
+          checked={settings.closeToTray}
+          onChange={(value) => void patchSettings({ closeToTray: value })}
+        />
+        <SwitchRow
+          title="Minimizar a la bandeja"
+          description="Al minimizar, la ventana desaparece de la barra de tareas y queda en la bandeja."
+          checked={settings.minimizeToTray}
+          onChange={(value) => void patchSettings({ minimizeToTray: value })}
+        />
+        <SwitchRow
+          title="Buscar actualizaciones en segundo plano"
+          description="Chequeo liviano con ETag (las respuestas 304 no consumen rate limit)."
+          checked={settings.backgroundCheckEnabled}
+          onChange={(value) =>
+            void patchSettings({ backgroundCheckEnabled: value })
+          }
+        />
+        <label className="switch-row">
+          <span className="switch-text">
+            <strong>Intervalo de comprobación</strong>
+            <small>Cada cuánto consulta el backend en segundo plano.</small>
+          </span>
+          <span className="inline-field">
+            <select
+              value={settings.checkIntervalMinutes}
+              disabled={!settings.backgroundCheckEnabled}
+              onChange={(e) =>
+                void patchSettings({
+                  checkIntervalMinutes: Number(e.target.value),
+                })
+              }
+            >
+              {(INTERVAL_OPTIONS.includes(settings.checkIntervalMinutes)
+                ? INTERVAL_OPTIONS
+                : [...INTERVAL_OPTIONS, settings.checkIntervalMinutes].sort(
+                    (a, b) => a - b,
+                  )
+              ).map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {formatInterval(minutes)}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <SwitchRow
+          title="Notificaciones de escritorio"
+          description="Muestra una notificación nativa al detectar una nueva release."
+          checked={settings.notificationsEnabled}
+          onChange={(value) =>
+            void patchSettings({ notificationsEnabled: value })
+          }
+        />
+        <SwitchRow
+          title="Iniciar con el sistema"
+          description="Arranca PortDock al iniciar sesión, directamente oculto en la bandeja."
+          checked={autostart}
+          disabled={autostartBusy}
+          onChange={(value) => void handleAutostart(value)}
+        />
+      </div>
       <form onSubmit={handleSubmit} className="settings-stack">
         <div className="settings-card">
           <h2>Descargas e instalación</h2>
@@ -113,7 +293,7 @@ export function SettingsView({
             repositorio se guarda en{" "}
             <code>&lt;carpeta-base&gt;/&lt;nombre-del-repositorio&gt;/</code>.
             Si dejas el campo vacío, se usa la ruta por defecto:{" "}
-            <code>{defaultInstallDir || "Desktop/GTA6_Ports"}</code>.
+            <code>{defaultInstallDir || "Desktop/PortDock_Ports"}</code>.
           </p>
 
           <label className="field">
@@ -123,7 +303,7 @@ export function SettingsView({
                 type="text"
                 value={baseInstallDir}
                 onChange={(e) => setBaseInstallDir(e.target.value)}
-                placeholder={defaultInstallDir || "Desktop/GTA6_Ports"}
+                placeholder={defaultInstallDir || "Desktop/PortDock_Ports"}
               />
               <button
                 type="button"
@@ -224,3 +404,4 @@ export function SettingsView({
     </section>
   );
 }
+

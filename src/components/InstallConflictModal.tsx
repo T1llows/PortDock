@@ -1,4 +1,5 @@
 import { Archive, RefreshCw, X } from "lucide-react";
+import { useExitTransition } from "../hooks/useExitTransition";
 import type { InstallStrategy } from "../types";
 
 interface InstallConflictModalProps {
@@ -20,15 +21,21 @@ export function InstallConflictModal({
   onSelect,
   onClose,
 }: InstallConflictModalProps) {
+  const { closing, requestClose } = useExitTransition(onClose);
+
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
+    <div
+      className={`modal-backdrop ${closing ? "is-closing" : ""}`}
+      role="dialog"
+      aria-modal="true"
+    >
       <div className="modal modal-wide">
         <div className="modal-header">
           <h2>Instalación existente detectada</h2>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
-            onClick={onClose}
+            onClick={() => requestClose()}
             aria-label="Cerrar"
           >
             <X size={16} />
@@ -49,7 +56,7 @@ export function InstallConflictModal({
           <button
             type="button"
             className="conflict-option-btn"
-            onClick={() => onSelect("replace")}
+            onClick={() => requestClose(() => onSelect("replace"))}
           >
             <RefreshCw size={18} />
             <div>
@@ -64,7 +71,7 @@ export function InstallConflictModal({
           <button
             type="button"
             className="conflict-option-btn conflict-option-accent"
-            onClick={() => onSelect("backup")}
+            onClick={() => requestClose(() => onSelect("backup"))}
           >
             <Archive size={18} />
             <div>
@@ -79,7 +86,11 @@ export function InstallConflictModal({
         </div>
 
         <div className="modal-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => requestClose()}
+          >
             Cancelar
           </button>
         </div>

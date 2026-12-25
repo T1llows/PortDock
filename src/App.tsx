@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api/tauri";
+import { useAppPause } from "./hooks/useAppPause";
+import { useToasts } from "./hooks/useToasts";
+import { applyAppearance, normalizeAppearance } from "./theme/theme";
+import { ToastHost } from "./components/ToastHost";
 import { AddRepoModal } from "./components/AddRepoModal";
 import { InstallConflictModal } from "./components/InstallConflictModal";
 import { RepoDetail } from "./components/RepoDetail";
@@ -7,6 +11,7 @@ import { SelectExecutableModal } from "./components/SelectExecutableModal";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import type {
+  AppearanceSettings,
   AppSettings,
   AssetInfo,
   DownloadProgressEvent,
@@ -44,7 +49,24 @@ export function App() {
     githubToken: null,
     baseInstallDir: null,
     deleteZipAfterExtract: true,
+    closeToTray: true,
+    minimizeToTray: false,
+    backgroundCheckEnabled: true,
+    checkIntervalMinutes: 60,
+    notificationsEnabled: true,
+    appearance: normalizeAppearance(null),
   });
+  const { toasts, push: pushToast, dismiss: dismissToast } = useToasts();
+  const appearanceSaveTimer = useRef<number | undefined>(undefined);
+  const downloadClearTimers = useRef<Map<string, number>>(new Map());
+
+  // Pause every CSS animation while the window is hidden in the tray.
+  useAppPause();
+
+  // Live theme: updates the CSS variables of theme.css whenever appearance changes.
+  useEffect(() => {
+    applyAppearance(settings.appearance);
+  }, [settings.appearance]);
   const [dataDirPath, setDataDirPath] = useState("");
   const [defaultInstallDir, setDefaultInstallDir] = useState("");
   const [checkingId, setCheckingId] = useState<string | null>(null);
@@ -75,7 +97,10 @@ export function App() {
             api.getDefaultInstallDir(),
           ]);
         setRepositories(repos);
-        setSettings(loadedSettings);
+        setSettings({
+          ...loadedSettings,
+          appearance: normalizeAppearance(loadedSettings.appearance),
+        });
         setDataDirPath(dirPath);
         setDefaultInstallDir(defInstallDir);
         if (repos.length > 0) {
@@ -92,22 +117,85 @@ export function App() {
     void bootstrap();
   }, []);
 
+  // Keeps the finished download card visible briefly so the completion animation plays.
+  const scheduleCompletedClear = useCallback((repoId: string) => {
+    const timers = downloadClearTimers.current;
+    const existing = timers.get(repoId);
+    if (existing !== undefined) window.clearTimeout(existing);
+    timers.set(
+      repoId,
+      window.setTimeout(() => {
+        timers.delete(repoId);
+        setActiveDownloads((prev) => {
+          if (prev[repoId]?.stage !== "completed") return prev;
+          const next = { ...prev };
+          delete next[repoId];
+          return next;
+        });
+      }, 2200),
+    );
+  }, []);
+
+  // Events emitted by the Rust background checker (tray / periodic check).
+  useEffect(() => {
+    const unlisteners: Array<() => void> = [];
+    let disposed = false;
+    const track = (p: Promise<() => void>) =>
+      p
+        .then((fn) => {
+          if (disposed) fn();
+          else unlisteners.push(fn);
+        })
+        .catch(() => undefined);
+
+    track(
+      api.onUpdateFound((event) => {
+        pushToast({
+          kind: "update",
+          title: "Nueva actualización",
+          message: `${event.alias} ${event.version} ya está disponible.`,
+          durationMs: 8000,
+        });
+      }),
+    );
+    track(
+      api.onReposRefreshed(() => {
+        api
+          .listRepositories()
+          .then(setRepositories)
+          .catch(() => undefined);
+      }),
+    );
+
+    return () => {
+      disposed = true;
+      unlisteners.forEach((fn) => fn());
+    };
+  }, [pushToast]);
+
+  useEffect(() => {
+    const timers = downloadClearTimers.current;
+    return () => {
+      window.clearTimeout(appearanceSaveTimer.current);
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, []);
+
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     api
       .onDownloadProgress((event) => {
         setActiveDownloads((prev) => {
-          if (
-            event.stage === "completed" ||
-            event.stage === "cancelled" ||
-            event.stage === "error"
-          ) {
+          if (event.stage === "cancelled" || event.stage === "error") {
             const next = { ...prev };
             delete next[event.repoId];
             return next;
           }
           return { ...prev, [event.repoId]: event };
         });
+        if (event.stage === "completed") {
+          scheduleCompletedClear(event.repoId);
+        }
       })
       .then((fn) => {
         unlisten = fn;
@@ -119,7 +207,7 @@ export function App() {
     return () => {
       if (unlisten) unlisten();
     };
-  }, []);
+  }, [scheduleCompletedClear]);
 
   const selectedRepo = repositories.find((r) => r.id === selectedId) ?? null;
 
@@ -283,6 +371,21 @@ export function App() {
         ...prev,
         [repo.id]: `Instalado ${releaseTag} en ${result.installPath}${extractNote}${backupNote}`,
       }));
+      pushToast({
+        kind: "success",
+        title: "Descarga completada",
+        message: `${repo.alias} ${releaseTag} instalado correctamente.`,
+      });
+      // Show the card's completed state briefly, then remove it.
+      setActiveDownloads((prev) => {
+        const current = prev[repo.id];
+        if (!current) return prev;
+        return {
+          ...prev,
+          [repo.id]: { ...current, stage: "completed", percentage: 100 },
+        };
+      });
+      scheduleCompletedClear(repo.id);
     } catch (err) {
       const msg =
         typeof err === "string"
@@ -292,8 +395,13 @@ export function App() {
         setStatusByRepo((prev) => ({ ...prev, [repo.id]: msg }));
       } else {
         setErrorByRepo((prev) => ({ ...prev, [repo.id]: msg }));
+        pushToast({
+          kind: "error",
+          title: "Falló la descarga",
+          message: msg,
+          durationMs: 8000,
+        });
       }
-    } finally {
       setActiveDownloads((prev) => {
         const next = { ...prev };
         delete next[repo.id];
@@ -404,7 +512,22 @@ export function App() {
 
   async function handleSaveSettings(nextSettings: AppSettings) {
     const saved = await api.saveSettings(nextSettings);
-    setSettings(saved);
+    // Appearance is owned by the live editor (it may have a pending debounced save).
+    setSettings((prev) => ({ ...saved, appearance: prev.appearance }));
+  }
+
+  function handleAppearanceChange(next: AppearanceSettings) {
+    setSettings((prev) => ({ ...prev, appearance: next }));
+    window.clearTimeout(appearanceSaveTimer.current);
+    appearanceSaveTimer.current = window.setTimeout(() => {
+      api.saveAppearance(next).catch((err) => {
+        pushToast({
+          kind: "error",
+          title: "No se pudo guardar el tema",
+          message: typeof err === "string" ? err : undefined,
+        });
+      });
+    }, 350);
   }
 
   return (
@@ -434,9 +557,14 @@ export function App() {
             dataDirPath={dataDirPath}
             defaultInstallDir={defaultInstallDir}
             onSave={handleSaveSettings}
+            onAppearanceChange={handleAppearanceChange}
+            onNotify={(kind, title, message) =>
+              pushToast({ kind, title, message })
+            }
           />
         ) : selectedRepo ? (
           <RepoDetail
+            key={selectedRepo.id}
             repo={selectedRepo}
             isChecking={checkingId === selectedRepo.id || isCheckingAll}
             statusMessage={statusByRepo[selectedRepo.id] ?? null}
@@ -461,7 +589,7 @@ export function App() {
             onRepoUpdated={handleRepoUpdated}
           />
         ) : (
-          <section className="welcome-panel">
+          <section className="welcome-panel anim-rise">
             <h1>Bienvenido a PortDock</h1>
             <p>
               Monitorea y gestiona releases de tus proyectos y ports desde una
@@ -505,6 +633,8 @@ export function App() {
           }}
         />
       )}
+
+      <ToastHost toasts={toasts} onDismiss={dismissToast} />
 
       {execModal && (
         <SelectExecutableModal

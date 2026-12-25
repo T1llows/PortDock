@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Plus, RefreshCw, Search, Settings } from "lucide-react";
 import type { TrackedRepo } from "../types";
 
@@ -97,7 +98,7 @@ export function Sidebar({
               : "No hay coincidencias para tu búsqueda."}
           </p>
         ) : (
-          filtered.map((repo) => {
+          filtered.map((repo, index) => {
             const isSelected = !showSettings && repo.id === selectedId;
             return (
               <button
@@ -105,6 +106,8 @@ export function Sidebar({
                 type="button"
                 className={`repo-item ${isSelected ? "active" : ""}`}
                 onClick={() => onSelectRepo(repo.id)}
+                style={{ "--i": Math.min(index, 12) } as CSSProperties}
+                aria-current={isSelected ? "true" : undefined}
               >
                 <div className="repo-item-top">
                   <span className="repo-alias">{repo.alias}</span>

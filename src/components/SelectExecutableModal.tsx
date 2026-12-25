@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Play, Save, X } from "lucide-react";
 import { api } from "../api/tauri";
+import { useExitTransition } from "../hooks/useExitTransition";
 
 interface SelectExecutableModalProps {
   repoId: string;
@@ -21,6 +22,7 @@ export function SelectExecutableModal({
   onSave,
   onClose,
 }: SelectExecutableModalProps) {
+  const { closing, requestClose } = useExitTransition(onClose);
   const [candidates, setCandidates] = useState<string[]>([]);
   const [selected, setSelected] = useState(currentExecutable ?? "");
   const [loading, setLoading] = useState(true);
@@ -93,14 +95,18 @@ export function SelectExecutableModal({
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
+    <div
+      className={`modal-backdrop ${closing ? "is-closing" : ""}`}
+      role="dialog"
+      aria-modal="true"
+    >
       <div className="modal modal-wide">
         <div className="modal-header">
           <h2>Ejecutable principal — {repoAlias}</h2>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
-            onClick={onClose}
+            onClick={() => requestClose()}
             aria-label="Cerrar"
           >
             <X size={16} />
@@ -152,7 +158,11 @@ export function SelectExecutableModal({
         {error && <p className="alert alert-error">{error}</p>}
 
         <div className="modal-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => requestClose()}
+          >
             Cancelar
           </button>
           <button

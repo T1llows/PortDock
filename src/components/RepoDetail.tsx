@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   ArrowLeft,
   BookOpen,
   Check,
+  CheckCircle2,
   Download,
   ExternalLink,
   FileText,
@@ -225,6 +226,8 @@ export function RepoDetail({
       activeDownload.stage === "backingUp" ||
       activeDownload.stage === "extracting");
 
+  const isDownloadComplete = activeDownload?.stage === "completed";
+
   const defaultRelease = findDefaultRelease(repo.cachedReleases);
   const activeRelease =
     (selectedReleaseId
@@ -258,7 +261,7 @@ export function RepoDetail({
     getDirectoryUrl(readme?.htmlUrl) ?? readmeHtmlRoot;
 
   return (
-    <section className="detail-panel">
+    <section className="detail-panel anim-switch-port">
       <header className="detail-header">
         <div>
           <div className="detail-title-row">
@@ -266,7 +269,7 @@ export function RepoDetail({
             <span className="badge badge-provider">{repo.provider}</span>
             {repo.hasUpdate && (
               <span className="badge badge-update">
-                Actualización pendiente
+                Nueva actualización
               </span>
             )}
           </div>
@@ -354,10 +357,17 @@ export function RepoDetail({
         </div>
       </div>
 
-      {isDownloading && activeDownload && (
-        <div className="download-card">
+      {activeDownload && (
+        <div
+          className={`download-card ${isDownloadComplete ? "is-complete" : ""}`}
+        >
           <div className="download-card-top">
             <div className="download-title">
+              {isDownloadComplete && (
+                <span className="download-complete-icon" aria-hidden="true">
+                  <CheckCircle2 size={18} />
+                </span>
+              )}
               <strong>
                 {getStageLabel(activeDownload.stage)}: {activeDownload.assetName}
               </strong>
@@ -365,22 +375,29 @@ export function RepoDetail({
                 {activeDownload.releaseTag}
               </span>
             </div>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              onClick={() => onCancelDownload(activeDownload.downloadId)}
-            >
-              <X size={14} />
-              Cancelar
-            </button>
+            {!isDownloadComplete && (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => onCancelDownload(activeDownload.downloadId)}
+              >
+                <X size={14} />
+                Cancelar
+              </button>
+            )}
           </div>
 
           <div className="progress-track">
             <div
               className="progress-fill"
-              style={{
-                width: `${Math.max(0, Math.min(100, activeDownload.percentage))}%`,
-              }}
+              style={
+                {
+                  "--progress": Math.max(
+                    0,
+                    Math.min(1, activeDownload.percentage / 100),
+                  ),
+                } as CSSProperties
+              }
             />
           </div>
 

@@ -1,20 +1,31 @@
 pub mod archive;
+pub mod background;
 pub mod commands;
 pub mod downloader;
 pub mod providers;
 pub mod storage;
 
 use std::collections::HashMap;
-use std::sync::Mutex;
-use tauri::Manager;
+use std::sync::{Arc, Mutex};
+use tauri::{Manager, RunEvent};
+use tauri_plugin_autostart::MacosLauncher;
 
 use crate::commands::AppState;
 use crate::providers::ProviderRegistry;
 use crate::storage::Storage;
 
+/// CLI flag passed by the autostart entry so the app boots straight into the tray.
+const START_HIDDEN_ARG: &str = "--minimized";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![START_HIDDEN_ARG]),
+        ))
+        .on_window_event(background::handle_window_event)
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -29,7 +40,17 @@ pub fn run() {
                 providers: ProviderRegistry::new(),
                 store: Mutex::new(initial_store),
                 active_downloads: Mutex::new(HashMap::new()),
+                settings_changed: Arc::new(tokio::sync::Notify::new()),
             });
+
+            background::setup_tray(app.handle())?;
+            background::spawn_background_checker(app.handle().clone());
+
+            // The window is created hidden (tauri.conf.json) to avoid a white flash.
+            let start_hidden = std::env::args().any(|arg| arg == START_HIDDEN_ARG);
+            if !start_hidden {
+                background::show_main_window(app.handle());
+            }
 
             Ok(())
         })
@@ -44,6 +65,10 @@ pub fn run() {
             commands::open_external_url,
             commands::get_settings,
             commands::save_settings,
+            commands::save_appearance,
+            commands::get_autostart,
+            commands::set_autostart,
+            commands::run_background_check_now,
             commands::get_data_dir_path,
             commands::get_default_install_dir,
             commands::check_existing_installation,
@@ -56,6 +81,16 @@ pub fn run() {
             commands::pick_directory,
             commands::pick_executable_file,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running PortDock");
+        .build(tauri::generate_context!())
+        .expect("error while building PortDock");
+
+    app.run(|_app_handle, event| {
+        // Keep the Rust backend alive in the tray even if every window gets closed.
+        // `app.exit(..)` ("Salir por completo") carries an exit code and still quits.
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() {
+                api.prevent_exit();
+            }
+        }
+    });
 }

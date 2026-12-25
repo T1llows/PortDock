@@ -1,4 +1,4 @@
-# PortDock — Project State (Fase 3)
+# PortDock — Project State (Fase 4)
 
 Aplicación de escritorio en **Rust + Tauri v2** para monitorear, descargar, descomprimir, respaldar y ejecutar Releases de repositorios con arquitectura modular basada en el trait `ReleaseProvider`.
 
@@ -18,16 +18,30 @@ PortDock/
 │   ├── App.tsx
 │   ├── api/
 │   │   └── tauri.ts
+│   ├── assets/
+│   │   └── backgrounds/          # ← fondos personalizados (README.md + .gitkeep)
 │   ├── components/
 │   │   ├── Sidebar.tsx
 │   │   ├── AddRepoModal.tsx
 │   │   ├── RepoDetail.tsx
 │   │   ├── MarkdownViewer.tsx
 │   │   ├── SettingsView.tsx
+│   │   ├── AppearancePanel.tsx   # Ajustes → Apariencia (temas + colores en vivo)
+│   │   ├── ToastHost.tsx
 │   │   ├── InstallConflictModal.tsx
 │   │   └── SelectExecutableModal.tsx
+│   ├── hooks/
+│   │   ├── useAppPause.ts        # clase `.app-paused` al ocultarse la ventana
+│   │   ├── useExitTransition.ts  # animación de salida de modales
+│   │   └── useToasts.ts
 │   ├── styles/
-│   │   └── app.css
+│   │   ├── theme.css             # design tokens + presets (ÚNICO sitio con colores)
+│   │   ├── app.css               # layout y componentes (solo var(--token))
+│   │   └── animations.css        # keyframes, transiciones, reduced-motion, pausa
+│   ├── theme/
+│   │   ├── presets.ts            # registro de ids/nombres de temas
+│   │   ├── palette.ts            # paletas rápidas de color
+│   │   └── theme.ts              # aplica el tema (data-theme + variables inline)
 │   └── types/
 │       └── index.ts
 └── src-tauri/
@@ -41,6 +55,7 @@ PortDock/
     └── src/
         ├── main.rs
         ├── lib.rs
+        ├── background.rs
         ├── commands.rs
         ├── storage.rs
         ├── archive.rs
@@ -92,7 +107,7 @@ pub trait ReleaseProvider: Send + Sync {
   - Descarga asíncrona en streaming con `reqwest` + `futures_util::StreamExt` hacia `<base_install_dir>/_downloads/`.
   - Emite el evento Tauri `download-progress` con `downloadId`, `repoId`, `releaseTag`, `assetName`, `stage` (`downloading`, `backingUp`, `extracting`, `completed`, `cancelled`, `error`), `downloadedBytes`, `totalBytes`, `percentage`, `speedBytesPerSec` y `message`.
   - Cancelación en tiempo real mediante `AtomicBool` registrado por `download_id` en `AppState::active_downloads`.
-  - Carpeta base por defecto: `<Desktop>/GTA6_Ports/` (editable en Ajustes con selector nativo vía `rfd`).
+  - Carpeta base por defecto: `<Desktop>/PortDock_Ports/` (editable en Ajustes con selector nativo vía `rfd`).
 - **Archivo y backups (`src-tauri/src/archive.rs`)**:
   - Descompresión automática de archivos `.zip` usando el crate `zip` dentro de `tokio::task::spawn_blocking` (sin bloquear la UI).
   - `detect_redundant_root_dir`: detecta si el `.zip` trae una única carpeta raíz redundante (ignorando `__MACOSX` y `.DS_Store`) y evita el anidamiento `Port1/Port1/`. También rechaza `..` / `.` como raíz (protección Zip Slip).
@@ -126,10 +141,13 @@ pub trait ReleaseProvider: Send + Sync {
 | `set_installed_version` | `id: String`, `version?: String` | `TrackedRepo` | Marca/desmarca la versión instalada y recalcula `hasUpdate`. |
 | `fetch_repo_readme` | `id: String`, `forceRefresh?: bool` | `ReadmeResponse` | Obtiene el README vía `ReleaseProvider` usando caché local y `ETag`/`If-None-Match`. |
 | `open_external_url` | `url: String` | `()` | Valida protocolo `http://`/`https://` y abre la URL en el navegador externo del SO. |
-| `get_settings` | — | `AppSettings` | Obtiene los ajustes locales (PAT, carpeta base, borrar ZIP). |
-| `save_settings` | `settings: AppSettings` | `AppSettings` | Guarda los ajustes en el directorio de datos de la app. |
+| `get_settings` | — | `AppSettings` | Obtiene todos los ajustes locales (PAT, carpeta, bandeja, chequeo, apariencia). |
+| `save_settings` | `settings: AppSettings` | `AppSettings` | Guarda los ajustes (intervalo acotado a 5–1440 min; **conserva** la apariencia ya guardada y despierta al chequeador). |
+| `save_appearance` | `appearance: AppearanceSettings` | `AppearanceSettings` | Guarda preset + colores (sanitiza id `[a-z0-9-]` y colores `#RRGGBB`). |
+| `get_autostart` / `set_autostart` | — / `enabled: bool` | `bool` | Consulta/cambia el inicio con el sistema (plugin `autostart`, el SO es la fuente de verdad). |
+| `run_background_check_now` | — | `()` | Ejecuta un ciclo de chequeo como el de la bandeja. |
 | `get_data_dir_path` | — | `String` | Devuelve la ruta absoluta del directorio local de datos. |
-| `get_default_install_dir` | — | `String` | Resuelve la carpeta base por defecto `<Desktop>/GTA6_Ports`. |
+| `get_default_install_dir` | — | `String` | Resuelve la carpeta base por defecto `<Desktop>/PortDock_Ports`. |
 | `check_existing_installation` | `repoId: String` | `ExistingInstallInfo` | Verifica si la carpeta de instalación del port ya tiene archivos. |
 | `download_and_install_asset` | `downloadId`, `repoId`, `releaseTag`, `assetName`, `downloadUrl`, `assetSize`, `strategy` | `DownloadResult` | Descarga en streaming, opcionalmente respalda, extrae `.zip` y actualiza el estado. |
 | `cancel_download` | `downloadId: String` | `()` | Señaliza cancelación para una descarga activa. |
@@ -171,32 +189,88 @@ pub trait ReleaseProvider: Send + Sync {
         "readmeEtag": "W/\"...\"",
         "readmeMissing": false,
         "readmeFetchedAt": "2026-12-24T04:00:00Z",
-        "installPath": "C:\\Users\\...\\Desktop\\GTA6_Ports\\repo",
-        "executablePath": "C:\\Users\\...\\Desktop\\GTA6_Ports\\repo\\game.exe"
+        "installPath": "C:\\Users\\...\\Desktop\\PortDock_Ports\\repo",
+        "executablePath": "C:\\Users\\...\\Desktop\\PortDock_Ports\\repo\\game.exe"
       }
     ],
     "settings": {
       "githubToken": null,
       "baseInstallDir": null,
-      "deleteZipAfterExtract": true
+      "deleteZipAfterExtract": true,
+      "closeToTray": true,
+      "minimizeToTray": false,
+      "backgroundCheckEnabled": true,
+      "checkIntervalMinutes": 60,
+      "notificationsEnabled": true,
+      "appearance": {
+        "presetId": "vice-sunset",
+        "primaryColor": null,
+        "secondaryColor": null
+      }
     }
   }
   ```
 
-## 7. Verificación Fase 3
+## 7. Fase 4 — Segundo plano liviano (`src-tauri/src/background.rs`)
+
+- **Bandeja del sistema** (`tauri` feature `tray-icon`): icono con menú **Abrir ventana**, **Buscar actualizaciones ahora** y **Salir por completo** (`app.exit(0)`). Clic izquierdo = abrir ventana.
+- **Cerrar / minimizar a la bandeja** (Ajustes → *Segundo plano y bandeja*): `closeToTray` (por defecto `true`) intercepta `CloseRequested` (`prevent_close` + `hide`); `minimizeToTray` (por defecto `false`) oculta al minimizar. `RunEvent::ExitRequested` sin código se cancela para que el backend de Rust siga vivo; `exit(0)` sí cierra.
+- **Chequeo periódico** (`spawn_background_checker`): `tokio::time::interval` (intervalo configurable 5–1440 min, por defecto 60) que reutiliza `check_single_repo` → mismos `ETag`/`If-None-Match` guardados (un `304` no consume rate limit). El intervalo y el interruptor se releen al instante al guardar ajustes (`AppState::settings_changed: Notify` + `tokio::select!`). Solo se anuncia una release **realmente nueva** (cambia `latestVersion` y `hasUpdate`).
+- **Notificación nativa** (`tauri-plugin-notification`, enviada desde Rust) + eventos `update-found` y `repos-refreshed` hacia la UI (toast "NUEVA ACTUALIZACIÓN" y recarga de la lista).
+- **Iniciar con el sistema** (`tauri-plugin-autostart`): interruptor en Ajustes; la entrada lanza `portdock --minimized` y la ventana se queda oculta en la bandeja. La ventana se crea `visible: false` (sin parpadeo blanco) y Rust la muestra salvo con `--minimized`.
+- Rust emite `app-visibility` (`bool`) al mostrar/ocultar la ventana.
+
+## 8. Fase 4 — Arquitectura visual modular
+
+| Capa | Archivo | Responsabilidad |
+| --- | --- | --- |
+| Tokens | `src/styles/theme.css` | **Único** lugar con colores, fondos, degradados, glassmorphism, bordes, tipografías, duraciones y `--app-bg-image` / `--app-bg-overlay-opacity`. Comentado por secciones (A tokens compartidos/derivados · B presets · C imagen de fondo). |
+| Layout/componentes | `src/styles/app.css` | Solo `var(--token)`; sin colores literales. |
+| Animaciones | `src/styles/animations.css` | Keyframes, transiciones (solo `transform`/`opacity`), `prefers-reduced-motion` y `.app-paused`. |
+| Lógica de tema | `src/theme/*.ts` | Registro de presets, paletas rápidas y `applyAppearance()`. |
+
+- **Cómo funciona el tema en vivo:** `<html data-theme="<preset>">` selecciona el bloque `[data-theme]` de `theme.css`; los colores personalizados se escriben como estilo inline (`--color-primary`, `--color-secondary`, `--color-on-primary` calculado por contraste). Todo lo derivado (degradados, glows, bordes activos, barras, badges, Markdown) usa `color-mix()` sobre esas variables y cambia al instante.
+- **Presets:** `vice-sunset` (por defecto: fondo `#0B0A16`, magenta `#FF2E93`, naranja `#FF8C42`, cian `#00E5FF`), `midnight-cyan`, `neon-emerald`, `minimal-dark`.
+- **Persistencia:** `settings.appearance` (`save_appearance`, con debounce de 350 ms) + copia en `localStorage` solo para pintar el tema antes del primer render.
+- **Animaciones (solo `transform` + `opacity`):** cambio de port (panel `slide-in-right`, indicador activo con `scaleY`, items escalonados), pestañas (subrayado `scaleX` + entrada), botones/tarjetas (capas `::before`/`::after` con `opacity`; sin animar `box-shadow` ni colores), progreso de descarga (`scaleX` + shimmer + estado "completado" con *pop*), modales (`useExitTransition` → clase `.is-closing`) y toasts (`ToastHost`).
+- **Pausa en segundo plano:** `useAppPause` pone `.app-paused` en `<html>` cuando `document.visibilityState === 'hidden'`, llega `app-visibility=false` desde Rust o `getCurrentWindow().isMinimized()`; la regla `.app-paused *` fija `animation-play-state: paused` y desactiva transiciones hasta volver a mostrar la app.
+- **Reduced motion:** `@media (prefers-reduced-motion: reduce)` reduce animaciones/transiciones a ~0 ms y los spinners pasan a un parpadeo suave de `opacity`.
+
+### Guía rápida: ¿qué archivo edito?
+
+| Quiero… | Archivo |
+| --- | --- |
+| **Añadir un tema** | 1) Copia un bloque `[data-theme="..."]` de `src/styles/theme.css` (sección B) con un id nuevo y define **todo** su set de tokens. 2) Registra `{ id, name, tagline }` en `src/theme/presets.ts`. |
+| **Cambiar un color de un tema existente** | Su bloque `[data-theme="..."]` en `src/styles/theme.css`. |
+| **Poner una imagen de fondo** | Copia la imagen en `src/assets/backgrounds/` y activa `--app-bg-image: url("../assets/backgrounds/mi-fondo.jpg")` en la sección C de `theme.css` (o dentro de un preset para un fondo por tema). Regula la legibilidad con `--app-bg-overlay-opacity`. Ver `src/assets/backgrounds/README.md`. |
+| Cambiar la paleta de botones rápidos | `src/theme/palette.ts` |
+| Ajustar velocidades / curvas | `--dur-*` y `--ease-*` en `theme.css` |
+| Crear/modificar una animación | `src/styles/animations.css` (solo `transform`/`opacity`) |
+| Cambiar estructura o espaciados de un componente | `src/styles/app.css` (usar siempre `var(--token)`) |
+| Cambiar fuente de títulos | `--font-display*` en `theme.css` |
+
+## 9. Compilar el ejecutable optimizado
+
+```powershell
+npm run tauri build
+```
+
+(En PowerShell con ExecutionPolicy restringida: `npm.cmd run tauri build`; requiere `vcvars64.bat` de Visual Studio BuildTools para `cl.exe`/`link.exe`.) Los instaladores quedan en `src-tauri/target/release/bundle/`.
+## 10. Verificación Fase 4
 
 - `cargo fmt --check`: ✅ OK
 - `cargo clippy --all-targets -- -D warnings`: ✅ OK
-- `cargo test`: ✅ 16 passed, 0 failed (`providers::tests` — 5 tests; `providers::github::tests` — 3 tests de decodificación base64; `archive::tests` — 8 tests incluyendo Zip Slip y flattening de carpeta raíz redundante)
 - `cargo check`: ✅ OK
+- `cargo test`: ✅ 19 passed, 0 failed (16 previos + 3 nuevos en `storage::tests`: compatibilidad con ajustes antiguos, intervalo acotado y saneado de `appearance`)
 - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK
+- `npm run tauri dev`: ✅ compila y arranca `portdock.exe` sin errores ni panics en el log. La comprobación visual (tray, notificación, animaciones, pausa) debe hacerse manualmente en el escritorio.
 
-> **Nota de entorno Windows:** Visual Studio 18 BuildTools (`vcvars64.bat`) se usa para proveer `cl.exe`/`link.exe` al compilar crates nativos (`ring`, `zip`, `rfd`) y PowerShell usa `npm.cmd`/`npx.cmd` debido a la ExecutionPolicy local.
+> **Nota de entorno Windows:** Visual Studio 18 BuildTools (`vcvars64.bat`) se usa para proveer `cl.exe`/`link.exe` al compilar crates nativos (`ring`, `zip`, `rfd`, `tray-icon`) y PowerShell usa `npm.cmd`/`npx.cmd` debido a la ExecutionPolicy local.
 
-## 8. Pendientes — Próximas fases
+## 11. Pendientes — Próximas fases
 
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
 - Nuevos proveedores implementando `ReleaseProvider`: `GitLabProvider` y `GiteaProvider` (Codeberg).
 - Edición de alias desde la UI.
-- Notificaciones de escritorio cuando se detecten nuevas releases.
-- (Fase 4) Rediseño visual con tema inspirado en GTA 6.
+- Instancia única (`tauri-plugin-single-instance`) para que abrir un segundo ejecutable reutilice el proceso en la bandeja.
+- Selector de imagen de fondo desde Ajustes (hoy se configura en `theme.css`).

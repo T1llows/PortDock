@@ -35,8 +35,75 @@ pub struct TrackedRepo {
     pub executable_path: Option<String>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 fn default_delete_zip_after_extract() -> bool {
     true
+}
+
+pub const DEFAULT_CHECK_INTERVAL_MINUTES: u32 = 60;
+pub const MIN_CHECK_INTERVAL_MINUTES: u32 = 5;
+pub const MAX_CHECK_INTERVAL_MINUTES: u32 = 24 * 60;
+pub const DEFAULT_THEME_PRESET: &str = "vice-sunset";
+
+fn default_check_interval() -> u32 {
+    DEFAULT_CHECK_INTERVAL_MINUTES
+}
+
+fn default_theme_preset() -> String {
+    DEFAULT_THEME_PRESET.to_string()
+}
+
+/// Visual theme preferences (preset + optional custom accent colors as `#RRGGBB`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceSettings {
+    #[serde(default = "default_theme_preset")]
+    pub preset_id: String,
+    #[serde(default)]
+    pub primary_color: Option<String>,
+    #[serde(default)]
+    pub secondary_color: Option<String>,
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            preset_id: default_theme_preset(),
+            primary_color: None,
+            secondary_color: None,
+        }
+    }
+}
+
+impl AppearanceSettings {
+    /// Sanitizes untrusted values: preset ids are restricted to `[a-z0-9-]` and colors to `#RRGGBB`.
+    pub fn normalized(self) -> Self {
+        let preset_ok = !self.preset_id.is_empty()
+            && self.preset_id.len() <= 48
+            && self
+                .preset_id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+
+        Self {
+            preset_id: if preset_ok {
+                self.preset_id
+            } else {
+                default_theme_preset()
+            },
+            primary_color: self.primary_color.filter(|c| is_hex_color(c)),
+            secondary_color: self.secondary_color.filter(|c| is_hex_color(c)),
+        }
+    }
+}
+
+fn is_hex_color(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value.chars().skip(1).all(|c| c.is_ascii_hexdigit())
 }
 
 /// Application settings stored outside the repository in the OS app data directory.
@@ -49,6 +116,22 @@ pub struct AppSettings {
     pub base_install_dir: Option<String>,
     #[serde(default = "default_delete_zip_after_extract")]
     pub delete_zip_after_extract: bool,
+    /// Hide the window in the system tray instead of quitting when it is closed.
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
+    /// Hide the window in the system tray when it is minimized.
+    #[serde(default)]
+    pub minimize_to_tray: bool,
+    /// Periodic lightweight update check running in the Rust backend.
+    #[serde(default = "default_true")]
+    pub background_check_enabled: bool,
+    #[serde(default = "default_check_interval")]
+    pub check_interval_minutes: u32,
+    /// Native desktop notification when a new release is detected.
+    #[serde(default = "default_true")]
+    pub notifications_enabled: bool,
+    #[serde(default)]
+    pub appearance: AppearanceSettings,
 }
 
 impl Default for AppSettings {
@@ -57,8 +140,18 @@ impl Default for AppSettings {
             github_token: None,
             base_install_dir: None,
             delete_zip_after_extract: true,
+            close_to_tray: true,
+            minimize_to_tray: false,
+            background_check_enabled: true,
+            check_interval_minutes: DEFAULT_CHECK_INTERVAL_MINUTES,
+            notifications_enabled: true,
+            appearance: AppearanceSettings::default(),
         }
     }
+}
+
+pub fn clamp_check_interval(minutes: u32) -> u32 {
+    minutes.clamp(MIN_CHECK_INTERVAL_MINUTES, MAX_CHECK_INTERVAL_MINUTES)
 }
 
 /// Persisted root document.
@@ -127,5 +220,48 @@ impl Storage {
 
         fs::rename(&tmp_path, &self.file_path)
             .map_err(|e| format!("No se pudo guardar {}: {e}", self.file_path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_settings_get_phase4_defaults() {
+        let legacy =
+            r#"{ "githubToken": null, "baseInstallDir": null, "deleteZipAfterExtract": false }"#;
+        let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy settings parse");
+        assert!(!parsed.delete_zip_after_extract);
+        assert!(parsed.close_to_tray);
+        assert!(!parsed.minimize_to_tray);
+        assert!(parsed.background_check_enabled);
+        assert_eq!(
+            parsed.check_interval_minutes,
+            DEFAULT_CHECK_INTERVAL_MINUTES
+        );
+        assert!(parsed.notifications_enabled);
+        assert_eq!(parsed.appearance, AppearanceSettings::default());
+        assert_eq!(parsed.appearance.preset_id, "vice-sunset");
+    }
+
+    #[test]
+    fn interval_is_clamped() {
+        assert_eq!(clamp_check_interval(0), MIN_CHECK_INTERVAL_MINUTES);
+        assert_eq!(clamp_check_interval(90), 90);
+        assert_eq!(clamp_check_interval(u32::MAX), MAX_CHECK_INTERVAL_MINUTES);
+    }
+
+    #[test]
+    fn appearance_is_sanitized() {
+        let dirty = AppearanceSettings {
+            preset_id: "evil\"; } body { display:none".to_string(),
+            primary_color: Some("#FF2E93".to_string()),
+            secondary_color: Some("red; background:url(x)".to_string()),
+        }
+        .normalized();
+        assert_eq!(dirty.preset_id, "vice-sunset");
+        assert_eq!(dirty.primary_color.as_deref(), Some("#FF2E93"));
+        assert_eq!(dirty.secondary_color, None);
     }
 }

@@ -16,13 +16,18 @@ use crate::providers::{
     parse_repo_input, FetchReadmeResult, FetchReleasesResult, ProviderRegistry, ReadmeInfo,
     ReleaseInfo,
 };
-use crate::storage::{compute_has_update, AppSettings, AppStore, Storage, TrackedRepo};
+use crate::storage::{
+    clamp_check_interval, compute_has_update, AppSettings, AppStore, AppearanceSettings, Storage,
+    TrackedRepo,
+};
 
 pub struct AppState {
     pub storage: Storage,
     pub providers: ProviderRegistry,
     pub store: Mutex<AppStore>,
     pub active_downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Wakes the background checker when interval/enable settings change.
+    pub settings_changed: Arc<tokio::sync::Notify>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -157,7 +162,10 @@ pub fn remove_repository(state: State<'_, AppState>, id: String) -> Result<(), S
     state.storage.save(&store)
 }
 
-async fn check_single_repo(state: &AppState, id: &str) -> Result<CheckUpdateResponse, String> {
+pub(crate) async fn check_single_repo(
+    state: &AppState,
+    id: &str,
+) -> Result<CheckUpdateResponse, String> {
     let (provider_kind, owner, repo_name, etag, token) = {
         let store = state
             .store
@@ -451,16 +459,76 @@ pub fn save_settings(
             .map(|d| d.trim().to_string())
             .filter(|d| !d.is_empty()),
         delete_zip_after_extract: settings.delete_zip_after_extract,
+        close_to_tray: settings.close_to_tray,
+        minimize_to_tray: settings.minimize_to_tray,
+        background_check_enabled: settings.background_check_enabled,
+        check_interval_minutes: clamp_check_interval(settings.check_interval_minutes),
+        notifications_enabled: settings.notifications_enabled,
+        // Appearance is persisted only through `save_appearance`.
+        appearance: AppearanceSettings::default(),
     };
 
     let mut store = state
         .store
         .lock()
         .map_err(|_| "Estado interno bloqueado".to_string())?;
+    let normalized = AppSettings {
+        appearance: store.settings.appearance.clone(),
+        ..normalized
+    };
     store.settings = normalized.clone();
+    state.storage.save(&store)?;
+    drop(store);
+
+    state.settings_changed.notify_one();
+
+    Ok(normalized)
+}
+
+#[tauri::command]
+pub fn save_appearance(
+    state: State<'_, AppState>,
+    appearance: AppearanceSettings,
+) -> Result<AppearanceSettings, String> {
+    let normalized = appearance.normalized();
+
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    store.settings.appearance = normalized.clone();
     state.storage.save(&store)?;
 
     Ok(normalized)
+}
+
+#[tauri::command]
+pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch()
+        .is_enabled()
+        .map_err(|e| format!("No se pudo consultar el inicio con el sistema: {e}"))
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    let result = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    result.map_err(|e| format!("No se pudo cambiar el inicio con el sistema: {e}"))?;
+    manager
+        .is_enabled()
+        .map_err(|e| format!("No se pudo verificar el inicio con el sistema: {e}"))
+}
+
+#[tauri::command]
+pub async fn run_background_check_now(app: AppHandle) -> Result<(), String> {
+    crate::background::run_check_cycle(&app, true).await;
+    Ok(())
 }
 
 #[tauri::command]

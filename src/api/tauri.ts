@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AppearanceSettings,
   AppSettings,
   CheckAllItem,
   CheckUpdateResponse,
@@ -10,6 +11,7 @@ import type {
   InstallStrategy,
   ReadmeResponse,
   TrackedRepo,
+  UpdateFoundEvent,
 } from "../types";
 
 export const api = {
@@ -65,6 +67,32 @@ export const api = {
 
   saveSettings(settings: AppSettings): Promise<AppSettings> {
     return invoke<AppSettings>("save_settings", { settings });
+  },
+
+  saveAppearance(appearance: AppearanceSettings): Promise<AppearanceSettings> {
+    return invoke<AppearanceSettings>("save_appearance", { appearance });
+  },
+
+  getAutostart(): Promise<boolean> {
+    return invoke<boolean>("get_autostart");
+  },
+
+  setAutostart(enabled: boolean): Promise<boolean> {
+    return invoke<boolean>("set_autostart", { enabled });
+  },
+
+  onUpdateFound(
+    handler: (event: UpdateFoundEvent) => void,
+  ): Promise<UnlistenFn> {
+    return listen<UpdateFoundEvent>("update-found", (ev) => {
+      handler(ev.payload);
+    });
+  },
+
+  onReposRefreshed(handler: () => void): Promise<UnlistenFn> {
+    return listen<null>("repos-refreshed", () => {
+      handler();
+    });
   },
 
   getDataDirPath(): Promise<string> {

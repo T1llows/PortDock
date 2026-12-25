@@ -15,7 +15,7 @@ use crate::archive::{
 use crate::storage::{AppSettings, TrackedRepo};
 
 pub const DOWNLOAD_PROGRESS_EVENT: &str = "download-progress";
-const DEFAULT_BASE_FOLDER_NAME: &str = "GTA6_Ports";
+const DEFAULT_BASE_FOLDER_NAME: &str = "PortDock_Ports";
 const EMIT_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,7 +77,7 @@ pub struct DownloadRequest {
     pub github_token: Option<String>,
 }
 
-/// Resolves the default installation directory: `<Desktop>/GTA6_Ports`.
+/// Resolves the default installation directory: `<Desktop>/PortDock_Ports`.
 pub fn resolve_default_install_dir(app: &AppHandle) -> PathBuf {
     if let Ok(desktop) = app.path().desktop_dir() {
         return desktop.join(DEFAULT_BASE_FOLDER_NAME);
@@ -91,7 +91,7 @@ pub fn resolve_default_install_dir(app: &AppHandle) -> PathBuf {
         .join(DEFAULT_BASE_FOLDER_NAME)
 }
 
-/// Resolves the configured base installation directory, falling back to `<Desktop>/GTA6_Ports`.
+/// Resolves the configured base installation directory, falling back to `<Desktop>/PortDock_Ports`.
 pub fn resolve_base_install_dir(app: &AppHandle, settings: &AppSettings) -> PathBuf {
     settings
         .base_install_dir

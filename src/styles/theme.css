@@ -1,0 +1,319 @@
+/* =============================================================================
+   PortDock — Design tokens (theme.css)
+   -----------------------------------------------------------------------------
+   ÚNICO lugar donde viven colores, fondos, degradados, bordes, tipografías y
+   duraciones. Los componentes (app.css / animations.css / TSX) SOLO consumen
+   `var(--token)`; nunca hardcodean un color.
+
+   Estructura del archivo:
+     A. Tokens compartidos y derivados   (`:root, [data-theme]`)
+     B. Presets de tema                  (`[data-theme="<id>"]`)
+          · vice-sunset (por defecto) · midnight-cyan · neon-emerald · minimal-dark
+     C. Imagen de fondo personalizada    (`--app-bg-image`)
+
+   CÓMO FUNCIONA LA PERSONALIZACIÓN EN VIVO
+     · `<html data-theme="...">` selecciona el preset (lo gestiona src/theme/theme.ts).
+     · Ajustes → Apariencia escribe `--color-primary`, `--color-secondary` y
+       `--color-on-primary` como estilo inline sobre <html>; todo lo derivado
+       (degradados, glows, bordes activos, badges, barras) se recalcula solo
+       porque usa `color-mix()` sobre esas variables.
+     · Cada tarjeta de vista previa lleva su propio `data-theme`, por eso el
+       bloque A también se aplica a `[data-theme]` (se recalcula por elemento).
+   ============================================================================= */
+
+/* =============================================================================
+   A. TOKENS COMPARTIDOS Y DERIVADOS
+   (van ANTES de los presets para que un preset pueda sobrescribirlos)
+   ============================================================================= */
+:root,
+[data-theme] {
+  /* ---- A1. Colores semánticos (estado) ---- */
+  --color-ink: #0a0a12; /* texto oscuro (sobre colores claros) */
+  --color-paper: #ffffff; /* texto claro (sobre colores oscuros) */
+  --color-success: #2ee59d;
+  --color-warning: #ffb547;
+  --color-danger: #ff5c7a;
+  --color-info: var(--color-tertiary);
+
+  /* ---- A2. Derivados de los colores principal / secundario ---- */
+  --color-primary-hover: color-mix(in srgb, var(--color-primary) 82%, white);
+  --color-primary-soft: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  --color-primary-softer: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  --color-primary-text: color-mix(in srgb, var(--color-primary) 62%, white);
+  --color-secondary-soft: color-mix(in srgb, var(--color-secondary) 18%, transparent);
+  --color-secondary-text: color-mix(in srgb, var(--color-secondary) 70%, white);
+  --color-tertiary-soft: color-mix(in srgb, var(--color-tertiary) 14%, transparent);
+  --color-tertiary-text: color-mix(in srgb, var(--color-tertiary) 70%, white);
+  --color-success-soft: color-mix(in srgb, var(--color-success) 16%, transparent);
+  --color-warning-soft: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 16%, transparent);
+  --color-danger-text: color-mix(in srgb, var(--color-danger) 70%, white);
+
+  /* ---- A3. Degradados ---- */
+  --gradient-brand: linear-gradient(
+    135deg,
+    var(--color-primary),
+    var(--color-secondary)
+  );
+  --gradient-brand-hover: linear-gradient(
+    135deg,
+    var(--color-primary-hover),
+    color-mix(in srgb, var(--color-secondary) 82%, white)
+  );
+  --gradient-sunset: linear-gradient(
+    120deg,
+    var(--color-primary) 0%,
+    var(--color-secondary) 55%,
+    var(--color-tertiary) 100%
+  );
+  --gradient-progress: linear-gradient(
+    90deg,
+    var(--color-primary),
+    var(--color-secondary)
+  );
+  --gradient-title: linear-gradient(
+    90deg,
+    var(--text-strong) 0%,
+    var(--color-secondary-text) 100%
+  );
+  --gradient-success: linear-gradient(
+    135deg,
+    var(--color-success),
+    color-mix(in srgb, var(--color-success) 60%, var(--color-tertiary))
+  );
+  /* Resplandor ambiental de fondo (dos focos de luz suaves) */
+  --bg-ambient:
+    radial-gradient(
+      900px 520px at 88% -12%,
+      color-mix(in srgb, var(--color-primary) 20%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      760px 520px at -6% 108%,
+      color-mix(in srgb, var(--color-secondary) 15%, transparent),
+      transparent 62%
+    );
+
+  /* ---- A4. Imagen de fondo personalizada (ver sección C) ---- */
+  --app-bg-image: none;
+  --app-bg-overlay-opacity: 0.88; /* 0 = imagen nítida · 1 = solo color de fondo */
+  --app-bg-size: cover;
+  --app-bg-position: center;
+
+  /* ---- A5. Glassmorphism ---- */
+  --glass-blur: 16px;
+  --glass-bg-strong: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
+
+  /* ---- A6. Bordes y radios ---- */
+  --border-width: 1px;
+  --border-active: color-mix(in srgb, var(--color-primary) 80%, transparent);
+  --border-glow: color-mix(in srgb, var(--color-primary) 45%, transparent);
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* ---- A7. Sombras y glows ---- */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --glow-primary: 0 0 0 1px color-mix(in srgb, var(--color-primary) 55%, transparent),
+    0 6px 22px color-mix(in srgb, var(--color-primary) 38%, transparent);
+  --glow-secondary: 0 6px 22px color-mix(in srgb, var(--color-secondary) 38%, transparent);
+  --glow-success: 0 6px 22px color-mix(in srgb, var(--color-success) 40%, transparent);
+
+  /* ---- A8. Tipografías ---- */
+  --font-body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    sans-serif;
+  --font-mono: "Cascadia Code", Consolas, monospace;
+  /* Títulos: bold condensada (Bahnschrift en Windows; fallbacks condensados) */
+  --font-display: "Bahnschrift SemiBold Condensed", "Bahnschrift Condensed",
+    "Oswald", "Roboto Condensed", "Arial Narrow", Impact, sans-serif;
+  --font-display-weight: 700;
+  --font-display-transform: uppercase;
+  --font-display-tracking: 0.05em;
+  --font-size-base: 14px;
+
+  /* ---- A9. Duraciones y curvas (consumidas por animations.css) ---- */
+  --dur-instant: 90ms;
+  --dur-fast: 150ms;
+  --dur-base: 240ms;
+  --dur-slow: 420ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* ---- A10. Badges ("NUEVA ACTUALIZACIÓN", versiones, estados) ---- */
+  --badge-update-bg: var(--gradient-brand);
+  --badge-update-text: var(--color-on-primary);
+  --badge-provider-bg: var(--bg-hover);
+  --badge-provider-text: var(--text-muted);
+  --badge-tag-bg: var(--bg-elevated);
+  --badge-tag-text: var(--text);
+  --badge-latest-bg: var(--color-primary-soft);
+  --badge-latest-text: var(--color-primary-text);
+  --badge-installed-bg: var(--color-success-soft);
+  --badge-installed-text: var(--color-success);
+  --badge-prerelease-bg: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  --badge-prerelease-text: var(--text-muted);
+
+  /* ---- A11. Markdown (alto contraste sobre fondo oscuro) ---- */
+  --md-text: color-mix(in srgb, var(--text) 94%, transparent);
+  --md-heading: var(--text-strong);
+  --md-link: var(--color-tertiary-text);
+  --md-link-hover: var(--color-tertiary);
+  --md-code-bg: color-mix(in srgb, var(--text) 10%, var(--bg-app));
+  --md-code-text: color-mix(in srgb, var(--color-secondary) 38%, var(--text-strong));
+  --md-pre-bg: color-mix(in srgb, black 55%, var(--bg-app));
+  --md-pre-text: var(--text);
+  --md-quote-bg: var(--color-primary-softer);
+  --md-quote-bar: var(--color-primary);
+  --md-table-head-bg: color-mix(in srgb, var(--text) 8%, var(--bg-surface));
+  --md-table-stripe: color-mix(in srgb, var(--text) 3%, transparent);
+  --md-rule: var(--border);
+
+  /* ---- A12. Superficies auxiliares ---- */
+  --overlay-backdrop: rgba(4, 3, 12, 0.7);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-primary) 35%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--text) 18%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+
+/* =============================================================================
+   B. PRESETS DE TEMA
+   Cada preset DEBE definir el set completo de abajo. Para añadir uno nuevo:
+   copia un bloque, cambia el id en `[data-theme="..."]` y registra el id en
+   src/theme/presets.ts.
+   ============================================================================= */
+
+/* ---- B1. Vice Sunset — por defecto ---- */
+:root,
+[data-theme="vice-sunset"] {
+  /* Colores principales / secundarios */
+  --color-primary: #ff2e93; /* magenta neón */
+  --color-secondary: #ff8c42; /* naranja atardecer */
+  --color-tertiary: #00e5ff; /* cian eléctrico */
+  --color-on-primary: #ffffff; /* texto sobre botones primarios */
+
+  /* Fondos */
+  --bg-app: #0b0a16;
+  --bg-sidebar: #0f0d1f;
+  --bg-surface: #16122b;
+  --bg-elevated: #1e1938;
+  --bg-hover: #282246;
+  --bg-input: #0d0b1b;
+
+  /* Texto */
+  --text: #f4f1ff;
+  --text-strong: #ffffff;
+  --text-muted: #aaa3cc;
+
+  /* Bordes */
+  --border: #2d2655;
+  --border-strong: #433a78;
+
+  /* Glassmorphism */
+  --glass-bg: rgba(27, 22, 54, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.11);
+}
+
+/* ---- B2. Midnight Cyan ---- */
+[data-theme="midnight-cyan"] {
+  --color-primary: #00d4ff;
+  --color-secondary: #4d7cff;
+  --color-tertiary: #b392ff;
+  --color-on-primary: #04121c;
+
+  --bg-app: #070d17;
+  --bg-sidebar: #0a1220;
+  --bg-surface: #0f1a2b;
+  --bg-elevated: #152339;
+  --bg-hover: #1c2e49;
+  --bg-input: #08111d;
+
+  --text: #e8f1ff;
+  --text-strong: #ffffff;
+  --text-muted: #8fa6c7;
+
+  --border: #1d3150;
+  --border-strong: #2c4872;
+
+  --glass-bg: rgba(15, 28, 48, 0.62);
+  --glass-border: rgba(160, 210, 255, 0.12);
+}
+
+/* ---- B3. Neon Emerald ---- */
+[data-theme="neon-emerald"] {
+  --color-primary: #19f59a;
+  --color-secondary: #b6f23a;
+  --color-tertiary: #22d3ee;
+  --color-on-primary: #03140c;
+
+  --bg-app: #050f0b;
+  --bg-sidebar: #08150f;
+  --bg-surface: #0c1d15;
+  --bg-elevated: #12291e;
+  --bg-hover: #1a3a2a;
+  --bg-input: #06120c;
+
+  --text: #e9fff4;
+  --text-strong: #ffffff;
+  --text-muted: #8cb5a1;
+
+  --border: #1a3d2c;
+  --border-strong: #286149;
+
+  --glass-bg: rgba(12, 30, 21, 0.62);
+  --glass-border: rgba(170, 255, 215, 0.12);
+}
+
+/* ---- B4. Minimal Dark ---- */
+[data-theme="minimal-dark"] {
+  --color-primary: #7c8cff;
+  --color-secondary: #a78bfa;
+  --color-tertiary: #67b7ff;
+  --color-on-primary: #0b0c14;
+
+  --bg-app: #101114;
+  --bg-sidebar: #14161a;
+  --bg-surface: #1a1c21;
+  --bg-elevated: #21242a;
+  --bg-hover: #2a2e36;
+  --bg-input: #121317;
+
+  --text: #e8e9ee;
+  --text-strong: #ffffff;
+  --text-muted: #8f94a3;
+
+  --border: #2a2d35;
+  --border-strong: #3a3e49;
+
+  --glass-bg: rgba(26, 28, 33, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.07);
+
+  /* Estilo sobrio: sin mayúsculas ni fuente condensada, glow muy suave */
+  --font-display: var(--font-body);
+  --font-display-weight: 650;
+  --font-display-transform: none;
+  --font-display-tracking: 0;
+  --glass-blur: 8px;
+  --bg-ambient: radial-gradient(
+    800px 420px at 90% -10%,
+    color-mix(in srgb, var(--color-primary) 9%, transparent),
+    transparent 62%
+  );
+  --gradient-brand: linear-gradient(135deg, var(--color-primary), var(--color-secondary));
+}
+
+/* =============================================================================
+   C. IMAGEN DE FONDO PERSONALIZADA
+   1) Copia tu imagen en  src/assets/backgrounds/  (ver README.md de esa carpeta).
+   2) Descomenta y ajusta la línea de abajo (la ruta es relativa a este archivo).
+   3) Regula la legibilidad con --app-bg-overlay-opacity (0.0 – 1.0).
+   También puedes ponerla solo en un preset: muévela dentro de su bloque B.
+   ============================================================================= */
+:root {
+  /* --app-bg-image: url("../assets/backgrounds/mi-fondo.jpg"); */
+  /* --app-bg-overlay-opacity: 0.8; */
+}
