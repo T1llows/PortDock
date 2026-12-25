@@ -141,6 +141,16 @@ export const api = {
     return invoke<string[]>("list_repo_executables", { id });
   },
 
+  setRepoCustomInstallDir(
+    id: string,
+    customInstallDir: string | null,
+  ): Promise<TrackedRepo> {
+    return invoke<TrackedRepo>("set_repo_custom_install_dir", {
+      id,
+      customInstallDir: customInstallDir?.trim() || null,
+    });
+  },
+
   setRepoExecutable(
     id: string,
     executablePath: string | null,

@@ -32,6 +32,8 @@ pub struct TrackedRepo {
     #[serde(default)]
     pub install_path: Option<String>,
     #[serde(default)]
+    pub custom_install_dir: Option<String>,
+    #[serde(default)]
     pub executable_path: Option<String>,
 }
 
@@ -114,8 +116,14 @@ pub struct AppSettings {
     pub github_token: Option<String>,
     #[serde(default)]
     pub base_install_dir: Option<String>,
+    #[serde(default = "default_true")]
+    pub auto_extract_zip: bool,
     #[serde(default = "default_delete_zip_after_extract")]
     pub delete_zip_after_extract: bool,
+    #[serde(default)]
+    pub theme_onboarding_completed: bool,
+    #[serde(default)]
+    pub download_setup_completed: bool,
     /// Hide the window in the system tray instead of quitting when it is closed.
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
@@ -139,7 +147,10 @@ impl Default for AppSettings {
         Self {
             github_token: None,
             base_install_dir: None,
+            auto_extract_zip: true,
             delete_zip_after_extract: true,
+            theme_onboarding_completed: false,
+            download_setup_completed: false,
             close_to_tray: true,
             minimize_to_tray: false,
             background_check_enabled: true,
@@ -233,6 +244,9 @@ mod tests {
             r#"{ "githubToken": null, "baseInstallDir": null, "deleteZipAfterExtract": false }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy settings parse");
         assert!(!parsed.delete_zip_after_extract);
+        assert!(parsed.auto_extract_zip);
+        assert!(!parsed.theme_onboarding_completed);
+        assert!(!parsed.download_setup_completed);
         assert!(parsed.close_to_tray);
         assert!(!parsed.minimize_to_tray);
         assert!(parsed.background_check_enabled);
@@ -243,6 +257,25 @@ mod tests {
         assert!(parsed.notifications_enabled);
         assert_eq!(parsed.appearance, AppearanceSettings::default());
         assert_eq!(parsed.appearance.preset_id, "vice-sunset");
+    }
+
+    #[test]
+    fn legacy_repo_without_custom_install_dir_parses() {
+        let legacy = r#"{
+            "id": "repo-1",
+            "alias": "Port",
+            "provider": "github",
+            "owner": "owner",
+            "repo": "repo",
+            "etag": null,
+            "installedVersion": null,
+            "latestVersion": null,
+            "hasUpdate": false,
+            "lastCheckedAt": null,
+            "cachedReleases": []
+        }"#;
+        let parsed: TrackedRepo = serde_json::from_str(legacy).expect("legacy repo parse");
+        assert_eq!(parsed.custom_install_dir, None);
     }
 
     #[test]

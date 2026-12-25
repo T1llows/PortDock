@@ -1,4 +1,4 @@
-# PortDock — Project State (Fase 4)
+# PortDock — Project State (Fase 5)
 
 Aplicación de escritorio en **Rust + Tauri v2** para monitorear, descargar, descomprimir, respaldar y ejecutar Releases de repositorios con arquitectura modular basada en el trait `ReleaseProvider`.
 
@@ -28,6 +28,8 @@ PortDock/
 │   │   ├── SettingsView.tsx
 │   │   ├── AppearancePanel.tsx   # Ajustes → Apariencia (temas + colores en vivo)
 │   │   ├── ToastHost.tsx
+│   │   ├── ThemeOnboardingModal.tsx # Selector de tema en la primera apertura
+│   │   ├── DownloadSetupModal.tsx   # Configuración rápida en la primera descarga
 │   │   ├── InstallConflictModal.tsx
 │   │   └── SelectExecutableModal.tsx
 │   ├── hooks/
@@ -111,7 +113,9 @@ pub trait ReleaseProvider: Send + Sync {
 - **Archivo y backups (`src-tauri/src/archive.rs`)**:
   - Descompresión automática de archivos `.zip` usando el crate `zip` dentro de `tokio::task::spawn_blocking` (sin bloquear la UI).
   - `detect_redundant_root_dir`: detecta si el `.zip` trae una única carpeta raíz redundante (ignorando `__MACOSX` y `.DS_Store`) y evita el anidamiento `Port1/Port1/`. También rechaza `..` / `.` como raíz (protección Zip Slip).
-  - Opción en Ajustes `deleteZipAfterExtract` (activada por defecto: `true`) para borrar el `.zip` temporal tras extraer correctamente.
+  - Opción en Ajustes `autoExtractZip` (activada por defecto: `true`) para decidir si los `.zip` se extraen automáticamente o solo se guardan en la subcarpeta del repositorio sin descomprimir.
+  - Opción en Ajustes `deleteZipAfterExtract` (activada por defecto: `true`) para borrar el `.zip` temporal tras extraer correctamente (solo activa si `autoExtractZip` está habilitado).
+  - Carpeta de destino personalizada opcional por repositorio (`customInstallDir` en `TrackedRepo`) que sobreescribe la carpeta base.
   - Si ya existe una instalación previa en la carpeta del port, el frontend muestra `InstallConflictModal` con 2 opciones:
     - **Reemplazar versión anterior** (`replace`).
     - **Guardar backup e instalación limpia** (`backup`): mueve la versión anterior a `<base_install_dir>/_backups/<repo>_<version>_<YYYYMMDD_HHMMSS>/` (con fallback copia + borrado entre volúmenes) y extrae la nueva en una carpeta limpia.
@@ -153,6 +157,7 @@ pub trait ReleaseProvider: Send + Sync {
 | `cancel_download` | `downloadId: String` | `()` | Señaliza cancelación para una descarga activa. |
 | `open_repo_folder` | `id: String` | `String` | Crea (si no existe) y abre la carpeta del port en el explorador del SO. |
 | `list_repo_executables` | `id: String` | `Vec<String>` | Escanea la carpeta del port (profundidad 3) buscando ejecutables candidatos. |
+| `set_repo_custom_install_dir` | `id: String`, `customInstallDir?: String` | `TrackedRepo` | Define o limpia una carpeta de destino específica (override) para un repositorio. |
 | `set_repo_executable` | `id: String`, `executablePath?: String` | `TrackedRepo` | Guarda o limpia la ruta del ejecutable principal recordado. |
 | `launch_repo_port` | `id: String` | `()` | Ejecuta el port recordado con `current_dir` en su carpeta padre. |
 | `pick_directory` | `initialDir?: String` | `Option<String>` | Abre diálogo nativo para seleccionar carpeta (`rfd`). |
@@ -190,13 +195,17 @@ pub trait ReleaseProvider: Send + Sync {
         "readmeMissing": false,
         "readmeFetchedAt": "2026-12-24T04:00:00Z",
         "installPath": "C:\\Users\\...\\Desktop\\PortDock_Ports\\repo",
+        "customInstallDir": null,
         "executablePath": "C:\\Users\\...\\Desktop\\PortDock_Ports\\repo\\game.exe"
       }
     ],
     "settings": {
       "githubToken": null,
       "baseInstallDir": null,
+      "autoExtractZip": true,
       "deleteZipAfterExtract": true,
+      "themeOnboardingCompleted": false,
+      "downloadSetupCompleted": false,
       "closeToTray": true,
       "minimizeToTray": false,
       "backgroundCheckEnabled": true,
@@ -220,7 +229,15 @@ pub trait ReleaseProvider: Send + Sync {
 - **Iniciar con el sistema** (`tauri-plugin-autostart`): interruptor en Ajustes; la entrada lanza `portdock --minimized` y la ventana se queda oculta en la bandeja. La ventana se crea `visible: false` (sin parpadeo blanco) y Rust la muestra salvo con `--minimized`.
 - Rust emite `app-visibility` (`bool`) al mostrar/ocultar la ventana.
 
-## 8. Fase 4 — Arquitectura visual modular
+- **Instancia única (`tauri-plugin-single-instance`):** registrado al inicio del builder en `src-tauri/src/lib.rs` (bajo `#[cfg(desktop)]`). Si PortDock ya está abierto o en la bandeja del sistema, abrir el ejecutable de nuevo no crea un segundo proceso duplicado, sino que llama a `background::show_main_window` para mostrar y enfocar la ventana existente.
+
+## 8. Fase 5 — Onboarding y control de descargas
+
+- **Selector de tema en la primera apertura (`ThemeOnboardingModal.tsx`):** flag persistente `themeOnboardingCompleted` (por defecto `false`). Muestra las tarjetas de `THEME_PRESETS` usando las variables de `theme.css`; al hacer clic en una tarjeta la app cambia de tema en vivo, y al pulsar **Continuar** guarda el tema y marca `themeOnboardingCompleted: true`.
+- **Configuración rápida en la primera descarga (`DownloadSetupModal.tsx`):** flag persistente `downloadSetupCompleted` (por defecto `false`). Al descargar por primera vez permite elegir carpeta base (selector nativo `rfd`), descompresión automática de `.zip` (`autoExtractZip`), borrado del `.zip` tras extraer (`deleteZipAfterExtract`, visible solo si `autoExtractZip` está activo) y opción **"Recordar estas preferencias"** (`downloadSetupCompleted: true`). Al confirmar guarda y continúa automáticamente con la descarga.
+- **Control total en Ajustes → Descargas (`SettingsView.tsx`):** las mismas opciones son editables en cualquier momento mediante interruptores, incluyendo **"Volver a preguntar antes de descargar"** y una sección de **Carpetas personalizadas por repositorio** (`customInstallDir`) para guardar ports puntuales en otro disco.
+
+## 9. Fase 4 — Arquitectura visual modular
 
 | Capa | Archivo | Responsabilidad |
 | --- | --- | --- |
@@ -249,28 +266,27 @@ pub trait ReleaseProvider: Send + Sync {
 | Cambiar estructura o espaciados de un componente | `src/styles/app.css` (usar siempre `var(--token)`) |
 | Cambiar fuente de títulos | `--font-display*` en `theme.css` |
 
-## 9. Compilar el ejecutable optimizado
+## 10. Compilar el ejecutable optimizado
 
 ```powershell
 npm run tauri build
 ```
 
 (En PowerShell con ExecutionPolicy restringida: `npm.cmd run tauri build`; requiere `vcvars64.bat` de Visual Studio BuildTools para `cl.exe`/`link.exe`.) Los instaladores quedan en `src-tauri/target/release/bundle/`.
-## 10. Verificación Fase 4
+## 11. Verificación Fase 5
 
-- `cargo fmt --check`: ✅ OK
+- `cargo fmt -- --check`: ✅ OK
 - `cargo clippy --all-targets -- -D warnings`: ✅ OK
 - `cargo check`: ✅ OK
-- `cargo test`: ✅ 19 passed, 0 failed (16 previos + 3 nuevos en `storage::tests`: compatibilidad con ajustes antiguos, intervalo acotado y saneado de `appearance`)
+- `cargo test`: ✅ 20 passed, 0 failed (incluye nuevos tests de compatibilidad para `autoExtractZip`, `themeOnboardingCompleted`, `downloadSetupCompleted` y `customInstallDir`)
 - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK
-- `npm run tauri dev`: ✅ compila y arranca `portdock.exe` sin errores ni panics en el log. La comprobación visual (tray, notificación, animaciones, pausa) debe hacerse manualmente en el escritorio.
+- `npm.cmd run tauri dev`: ✅ compila y arranca `portdock.exe` sin errores ni panics en el log. La comprobación visual (onboarding de tema, diálogo de primera descarga, bandeja, instancia única) debe hacerse manualmente en el escritorio.
 
 > **Nota de entorno Windows:** Visual Studio 18 BuildTools (`vcvars64.bat`) se usa para proveer `cl.exe`/`link.exe` al compilar crates nativos (`ring`, `zip`, `rfd`, `tray-icon`) y PowerShell usa `npm.cmd`/`npx.cmd` debido a la ExecutionPolicy local.
 
-## 11. Pendientes — Próximas fases
+## 12. Pendientes — Próximas fases
 
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
 - Nuevos proveedores implementando `ReleaseProvider`: `GitLabProvider` y `GiteaProvider` (Codeberg).
 - Edición de alias desde la UI.
-- Instancia única (`tauri-plugin-single-instance`) para que abrir un segundo ejecutable reutilice el proceso en la bandeja.
 - Selector de imagen de fondo desde Ajustes (hoy se configura en `theme.css`).

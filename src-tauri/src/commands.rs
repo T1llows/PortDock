@@ -136,6 +136,7 @@ pub fn add_repository(
         readme_missing: false,
         readme_fetched_at: None,
         install_path: None,
+        custom_install_dir: None,
         executable_path: None,
     };
 
@@ -458,7 +459,10 @@ pub fn save_settings(
             .base_install_dir
             .map(|d| d.trim().to_string())
             .filter(|d| !d.is_empty()),
+        auto_extract_zip: settings.auto_extract_zip,
         delete_zip_after_extract: settings.delete_zip_after_extract,
+        theme_onboarding_completed: settings.theme_onboarding_completed,
+        download_setup_completed: settings.download_setup_completed,
         close_to_tray: settings.close_to_tray,
         minimize_to_tray: settings.minimize_to_tray,
         background_check_enabled: settings.background_check_enabled,
@@ -610,6 +614,7 @@ pub async fn download_and_install_asset(
             strategy,
             base_install_dir,
             target_install_dir,
+            auto_extract_zip: store.settings.auto_extract_zip,
             delete_zip_after_extract: store.settings.delete_zip_after_extract,
             github_token: store.settings.github_token.clone(),
         }
@@ -787,6 +792,33 @@ pub fn list_repo_executables(
     collect_executables(&install_dir, 0, 3, &mut executables);
     executables.sort();
     Ok(executables)
+}
+
+#[tauri::command]
+pub fn set_repo_custom_install_dir(
+    state: State<'_, AppState>,
+    id: String,
+    custom_install_dir: Option<String>,
+) -> Result<TrackedRepo, String> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+    let target = store
+        .repositories
+        .iter_mut()
+        .find(|r| r.id == id)
+        .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+    target.custom_install_dir = custom_install_dir
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty());
+
+    let updated = target.clone();
+    state.storage.save(&store)?;
+
+    Ok(updated)
 }
 
 #[tauri::command]

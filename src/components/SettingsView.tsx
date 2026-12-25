@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Eye, EyeOff, Folder, FolderOpen, RotateCcw, Save, Trash2 } from "lucide-react";
 import { api } from "../api/tauri";
-import type { AppearanceSettings, AppSettings } from "../types";
+import type { AppearanceSettings, AppSettings, TrackedRepo } from "../types";
 import { AppearancePanel } from "./AppearancePanel";
 
 interface SettingsViewProps {
   settings: AppSettings;
+  repositories: TrackedRepo[];
   dataDirPath: string;
   defaultInstallDir: string;
   onSave: (settings: AppSettings) => Promise<void>;
+  onRepoUpdated: (repo: TrackedRepo) => void;
   onAppearanceChange: (appearance: AppearanceSettings) => void;
   onNotify: (kind: "success" | "error", title: string, message?: string) => void;
 }
@@ -39,7 +41,7 @@ function SwitchRow({
   onChange,
 }: SwitchRowProps) {
   return (
-    <label className="switch-row">
+    <label className={`switch-row ${disabled ? "is-disabled" : ""}`}>
       <span className="switch-text">
         <strong>{title}</strong>
         <small>{description}</small>
@@ -61,18 +63,17 @@ function SwitchRow({
 
 export function SettingsView({
   settings,
+  repositories,
   dataDirPath,
   defaultInstallDir,
   onSave,
+  onRepoUpdated,
   onAppearanceChange,
   onNotify,
 }: SettingsViewProps) {
   const [token, setToken] = useState(settings.githubToken ?? "");
   const [baseInstallDir, setBaseInstallDir] = useState(
     settings.baseInstallDir ?? "",
-  );
-  const [deleteZipAfterExtract, setDeleteZipAfterExtract] = useState(
-    settings.deleteZipAfterExtract,
   );
   const [showToken, setShowToken] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -87,12 +88,7 @@ export function SettingsView({
   useEffect(() => {
     setToken(settings.githubToken ?? "");
     setBaseInstallDir(settings.baseInstallDir ?? "");
-    setDeleteZipAfterExtract(settings.deleteZipAfterExtract);
-  }, [
-    settings.githubToken,
-    settings.baseInstallDir,
-    settings.deleteZipAfterExtract,
-  ]);
+  }, [settings.githubToken, settings.baseInstallDir]);
 
   useEffect(() => {
     api
@@ -143,12 +139,53 @@ export function SettingsView({
       );
       if (picked) {
         setBaseInstallDir(picked);
+        await patchSettings({ baseInstallDir: picked });
       }
     } catch (err) {
       setError(
         typeof err === "string"
           ? err
           : "No se pudo abrir el selector de carpeta.",
+      );
+    }
+  }
+
+  async function handleResetBaseDir() {
+    setBaseInstallDir("");
+    await patchSettings({ baseInstallDir: null });
+  }
+
+  async function handlePickRepoDir(repo: TrackedRepo) {
+    try {
+      const initialDir =
+        repo.customInstallDir ||
+        settings.baseInstallDir ||
+        defaultInstallDir ||
+        undefined;
+      const picked = await api.pickDirectory(initialDir);
+      if (!picked) return;
+      const updated = await api.setRepoCustomInstallDir(repo.id, picked);
+      onRepoUpdated(updated);
+      onNotify("success", "Carpeta personalizada guardada", repo.alias);
+    } catch (err) {
+      onNotify(
+        "error",
+        "No se pudo guardar la carpeta personalizada",
+        typeof err === "string" ? err : undefined,
+      );
+    }
+  }
+
+  async function handleResetRepoDir(repo: TrackedRepo) {
+    try {
+      const updated = await api.setRepoCustomInstallDir(repo.id, null);
+      onRepoUpdated(updated);
+      onNotify("success", "Carpeta restaurada al valor base", repo.alias);
+    } catch (err) {
+      onNotify(
+        "error",
+        "No se pudo restaurar la carpeta",
+        typeof err === "string" ? err : undefined,
       );
     }
   }
@@ -163,7 +200,6 @@ export function SettingsView({
         ...settings,
         githubToken: token.trim() || null,
         baseInstallDir: baseInstallDir.trim() || null,
-        deleteZipAfterExtract,
       });
       setFeedback("Ajustes guardados localmente fuera del repositorio.");
     } catch (err) {
@@ -185,7 +221,6 @@ export function SettingsView({
         ...settings,
         githubToken: null,
         baseInstallDir: baseInstallDir.trim() || null,
-        deleteZipAfterExtract,
       });
       setFeedback("Token eliminado.");
     } catch (err) {
@@ -316,7 +351,7 @@ export function SettingsView({
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
-                onClick={() => setBaseInstallDir("")}
+                onClick={() => void handleResetBaseDir()}
                 title="Restaurar carpeta por defecto"
                 aria-label="Restaurar carpeta por defecto"
                 disabled={!baseInstallDir}
@@ -326,17 +361,96 @@ export function SettingsView({
             </div>
           </label>
 
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={deleteZipAfterExtract}
-              onChange={(e) => setDeleteZipAfterExtract(e.target.checked)}
-            />
-            <span>
-              Borrar el archivo <code>.zip</code> temporal tras descomprimir
-              correctamente
-            </span>
-          </label>
+          <SwitchRow
+            title="Descomprimir .zip automáticamente"
+            description="Si está desactivado, los archivos descargados se guardan en la subcarpeta del repositorio sin extraer."
+            checked={settings.autoExtractZip}
+            onChange={(value) => void patchSettings({ autoExtractZip: value })}
+          />
+          <SwitchRow
+            title="Borrar el .zip temporal tras descomprimir"
+            description="Elimina el archivo comprimido cuando la extracción termina correctamente."
+            checked={settings.deleteZipAfterExtract}
+            disabled={!settings.autoExtractZip}
+            onChange={(value) =>
+              void patchSettings({ deleteZipAfterExtract: value })
+            }
+          />
+          <SwitchRow
+            title="Volver a preguntar antes de descargar"
+            description="Muestra el diálogo de configuración rápida de descargas la próxima vez que descargues un asset."
+            checked={!settings.downloadSetupCompleted}
+            onChange={(value) =>
+              void patchSettings({ downloadSetupCompleted: !value })
+            }
+          />
+
+          <div className="repo-dir-section">
+            <h3>Carpetas personalizadas por repositorio</h3>
+            <p className="field-hint">
+              Opcional: define una carpeta de destino específica (por ejemplo en
+              otro disco) para un repositorio puntual.
+            </p>
+            {repositories.length === 0 ? (
+              <p className="field-hint">
+                Añade un repositorio para configurar una carpeta de destino
+                personalizada.
+              </p>
+            ) : (
+              <div className="repo-dir-list">
+                {repositories.map((repo) => {
+                  const effectiveBase =
+                    settings.baseInstallDir?.trim() ||
+                    defaultInstallDir ||
+                    "Desktop/PortDock_Ports";
+                  const sep = effectiveBase.includes("\\") ? "\\" : "/";
+                  const displayPath =
+                    repo.customInstallDir ??
+                    `${effectiveBase}${effectiveBase.endsWith(sep) ? "" : sep}${repo.repo}`;
+                  return (
+                    <div key={repo.id} className="repo-dir-row">
+                      <div className="repo-dir-info">
+                        <div className="repo-dir-title">
+                          <strong>{repo.alias}</strong>
+                          <span className="field-hint">
+                            {repo.owner}/{repo.repo}
+                          </span>
+                          {repo.customInstallDir && (
+                            <span className="badge badge-latest">
+                              Personalizada
+                            </span>
+                          )}
+                        </div>
+                        <code className="repo-dir-path" title={displayPath}>
+                          {displayPath}
+                        </code>
+                      </div>
+                      <div className="repo-dir-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void handlePickRepoDir(repo)}
+                        >
+                          <FolderOpen size={14} />
+                          Examinar...
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => void handleResetRepoDir(repo)}
+                          title="Usar carpeta base"
+                          aria-label={`Restaurar carpeta base para ${repo.alias}`}
+                          disabled={!repo.customInstallDir}
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="settings-card">

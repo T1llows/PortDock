@@ -20,7 +20,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: "vice-sunset",
     name: "Vice Sunset",
-    tagline: "Noche en Vice City, neón magenta y naranja",
+    tagline: "Atardecer Vice Sunset, neón magenta y naranja",
   },
   {
     id: "midnight-cyan",

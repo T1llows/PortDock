@@ -5,11 +5,16 @@ import { useToasts } from "./hooks/useToasts";
 import { applyAppearance, normalizeAppearance } from "./theme/theme";
 import { ToastHost } from "./components/ToastHost";
 import { AddRepoModal } from "./components/AddRepoModal";
+import {
+  DownloadSetupModal,
+  type DownloadSetupPrefs,
+} from "./components/DownloadSetupModal";
 import { InstallConflictModal } from "./components/InstallConflictModal";
 import { RepoDetail } from "./components/RepoDetail";
 import { SelectExecutableModal } from "./components/SelectExecutableModal";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
+import { ThemeOnboardingModal } from "./components/ThemeOnboardingModal";
 import type {
   AppearanceSettings,
   AppSettings,
@@ -25,6 +30,12 @@ interface ConflictModalState {
   asset: AssetInfo;
   installPath: string;
   currentVersion: string | null;
+}
+
+interface DownloadSetupModalState {
+  repo: TrackedRepo;
+  releaseTag: string;
+  asset: AssetInfo;
 }
 
 interface ExecModalState {
@@ -48,7 +59,10 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>({
     githubToken: null,
     baseInstallDir: null,
+    autoExtractZip: true,
     deleteZipAfterExtract: true,
+    themeOnboardingCompleted: false,
+    downloadSetupCompleted: false,
     closeToTray: true,
     minimizeToTray: false,
     backgroundCheckEnabled: true,
@@ -56,6 +70,7 @@ export function App() {
     notificationsEnabled: true,
     appearance: normalizeAppearance(null),
   });
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const { toasts, push: pushToast, dismiss: dismissToast } = useToasts();
   const appearanceSaveTimer = useRef<number | undefined>(undefined);
   const downloadClearTimers = useRef<Map<string, number>>(new Map());
@@ -83,6 +98,8 @@ export function App() {
   const [conflictModal, setConflictModal] = useState<ConflictModalState | null>(
     null,
   );
+  const [downloadSetupModal, setDownloadSetupModal] =
+    useState<DownloadSetupModalState | null>(null);
   const [execModal, setExecModal] = useState<ExecModalState | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
@@ -101,6 +118,7 @@ export function App() {
           ...loadedSettings,
           appearance: normalizeAppearance(loadedSettings.appearance),
         });
+        setSettingsLoaded(true);
         setDataDirPath(dirPath);
         setDefaultInstallDir(defInstallDir);
         if (repos.length > 0) {
@@ -366,10 +384,12 @@ export function App() {
       const backupNote = result.backupPath
         ? ` Backup guardado en ${result.backupPath}.`
         : "";
-      const extractNote = result.extracted ? " (ZIP descomprimido)." : "";
+      const summary = result.extracted
+        ? `Instalado ${releaseTag} en ${result.installPath} (ZIP descomprimido).${backupNote}`
+        : `Guardado ${releaseTag} en ${result.installPath}.${backupNote}`;
       setStatusByRepo((prev) => ({
         ...prev,
-        [repo.id]: `Instalado ${releaseTag} en ${result.installPath}${extractNote}${backupNote}`,
+        [repo.id]: summary,
       }));
       pushToast({
         kind: "success",
@@ -410,7 +430,7 @@ export function App() {
     }
   }
 
-  async function handleDownloadAsset(
+  async function proceedWithDownload(
     repo: TrackedRepo,
     releaseTag: string,
     asset: AssetInfo,
@@ -438,6 +458,32 @@ export function App() {
             : "No se pudo verificar la carpeta de instalación.",
       }));
     }
+  }
+
+  async function handleDownloadAsset(
+    repo: TrackedRepo,
+    releaseTag: string,
+    asset: AssetInfo,
+  ) {
+    if (!settings.downloadSetupCompleted) {
+      setDownloadSetupModal({ repo, releaseTag, asset });
+      return;
+    }
+    await proceedWithDownload(repo, releaseTag, asset);
+  }
+
+  async function handleDownloadSetupConfirm(prefs: DownloadSetupPrefs) {
+    if (!downloadSetupModal) return;
+    const payload = downloadSetupModal;
+    await handleSaveSettings({
+      ...settings,
+      baseInstallDir: prefs.baseInstallDir,
+      autoExtractZip: prefs.autoExtractZip,
+      deleteZipAfterExtract: prefs.deleteZipAfterExtract,
+      downloadSetupCompleted: prefs.rememberPreferences,
+    });
+    setDownloadSetupModal(null);
+    await proceedWithDownload(payload.repo, payload.releaseTag, payload.asset);
   }
 
   async function handleCancelDownload(downloadId: string) {
@@ -530,6 +576,34 @@ export function App() {
     }, 350);
   }
 
+  function handleOnboardingSelectPreset(presetId: string) {
+    setSettings((prev) => ({
+      ...prev,
+      appearance: {
+        presetId,
+        primaryColor: null,
+        secondaryColor: null,
+      },
+    }));
+  }
+
+  async function handleOnboardingConfirm() {
+    window.clearTimeout(appearanceSaveTimer.current);
+    try {
+      await api.saveAppearance(settings.appearance);
+      await handleSaveSettings({
+        ...settings,
+        themeOnboardingCompleted: true,
+      });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        title: "No se pudo guardar la selección de tema",
+        message: typeof err === "string" ? err : undefined,
+      });
+    }
+  }
+
   return (
     <div className="app-shell">
       <Sidebar
@@ -554,9 +628,11 @@ export function App() {
         {showSettings ? (
           <SettingsView
             settings={settings}
+            repositories={repositories}
             dataDirPath={dataDirPath}
             defaultInstallDir={defaultInstallDir}
             onSave={handleSaveSettings}
+            onRepoUpdated={handleRepoUpdated}
             onAppearanceChange={handleAppearanceChange}
             onNotify={(kind, title, message) =>
               pushToast({ kind, title, message })
@@ -610,6 +686,29 @@ export function App() {
         <AddRepoModal
           onClose={() => setShowAddModal(false)}
           onAdd={handleAddRepo}
+        />
+      )}
+
+      {settingsLoaded && !settings.themeOnboardingCompleted && (
+        <ThemeOnboardingModal
+          selectedPresetId={settings.appearance.presetId}
+          onSelectPreset={handleOnboardingSelectPreset}
+          onConfirm={handleOnboardingConfirm}
+        />
+      )}
+
+      {downloadSetupModal && (
+        <DownloadSetupModal
+          repoAlias={downloadSetupModal.repo.alias}
+          repoName={downloadSetupModal.repo.repo}
+          assetName={downloadSetupModal.asset.name}
+          customInstallDir={downloadSetupModal.repo.customInstallDir}
+          initialBaseDir={settings.baseInstallDir}
+          defaultInstallDir={defaultInstallDir}
+          initialAutoExtractZip={settings.autoExtractZip}
+          initialDeleteZipAfterExtract={settings.deleteZipAfterExtract}
+          onConfirm={handleDownloadSetupConfirm}
+          onClose={() => setDownloadSetupModal(null)}
         />
       )}
 

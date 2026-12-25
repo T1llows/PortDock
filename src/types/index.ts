@@ -47,6 +47,7 @@ export interface TrackedRepo {
   readmeMissing: boolean;
   readmeFetchedAt: string | null;
   installPath: string | null;
+  customInstallDir: string | null;
   executablePath: string | null;
 }
 
@@ -59,7 +60,10 @@ export interface AppearanceSettings {
 export interface AppSettings {
   githubToken: string | null;
   baseInstallDir: string | null;
+  autoExtractZip: boolean;
   deleteZipAfterExtract: boolean;
+  themeOnboardingCompleted: boolean;
+  downloadSetupCompleted: boolean;
   closeToTray: boolean;
   minimizeToTray: boolean;
   backgroundCheckEnabled: boolean;

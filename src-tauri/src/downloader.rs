@@ -73,6 +73,7 @@ pub struct DownloadRequest {
     pub strategy: InstallStrategy,
     pub base_install_dir: PathBuf,
     pub target_install_dir: PathBuf,
+    pub auto_extract_zip: bool,
     pub delete_zip_after_extract: bool,
     pub github_token: Option<String>,
 }
@@ -103,18 +104,19 @@ pub fn resolve_base_install_dir(app: &AppHandle, settings: &AppSettings) -> Path
 }
 
 /// Resolves the installation directory for a specific repository.
+/// Respects `custom_install_dir` if set; otherwise uses `<base_install_dir>/<repo>`.
 pub fn resolve_repo_install_dir(
     app: &AppHandle,
     settings: &AppSettings,
     repo: &TrackedRepo,
 ) -> PathBuf {
-    if let Some(existing) = repo
-        .install_path
+    if let Some(custom) = repo
+        .custom_install_dir
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        return PathBuf::from(existing);
+        return PathBuf::from(custom);
     }
     resolve_base_install_dir(app, settings).join(sanitize_path_segment(&repo.repo))
 }
@@ -400,7 +402,8 @@ pub async fn download_and_install(
         })?;
 
     let is_zip = req.asset_name.to_ascii_lowercase().ends_with(".zip");
-    if is_zip {
+    let should_extract = is_zip && req.auto_extract_zip;
+    if should_extract {
         emit_progress(
             &app,
             &DownloadProgressEvent {
@@ -510,6 +513,11 @@ pub async fn download_and_install(
     }
 
     let install_path_str = req.target_install_dir.to_string_lossy().to_string();
+    let completion_message = if should_extract {
+        format!("Instalado en {install_path_str}")
+    } else {
+        format!("Guardado en {install_path_str}")
+    };
     emit_progress(
         &app,
         &DownloadProgressEvent {
@@ -522,11 +530,11 @@ pub async fn download_and_install(
             total_bytes: total_bytes.or(Some(downloaded)),
             percentage: 100.0,
             speed_bytes_per_sec: 0.0,
-            message: Some(format!("Instalado en {install_path_str}")),
+            message: Some(completion_message),
         },
     );
 
-    Ok((install_path_str, backup_path_out, is_zip))
+    Ok((install_path_str, backup_path_out, should_extract))
 }
 
 fn compute_percentage(downloaded: u64, total: Option<u64>) -> f64 {

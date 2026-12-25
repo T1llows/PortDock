@@ -19,7 +19,15 @@ const START_HIDDEN_ARG: &str = "--minimized";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            background::show_main_window(app);
+        }));
+    }
+
+    let app = builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -76,6 +84,7 @@ pub fn run() {
             commands::cancel_download,
             commands::open_repo_folder,
             commands::list_repo_executables,
+            commands::set_repo_custom_install_dir,
             commands::set_repo_executable,
             commands::launch_repo_port,
             commands::pick_directory,
