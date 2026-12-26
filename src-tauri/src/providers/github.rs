@@ -27,9 +27,7 @@ impl GitHubProvider {
     }
 
     pub fn with_api_base(api_base: impl Into<String>) -> Self {
-        let client = Client::builder()
-            .build()
-            .expect("failed to build reqwest client");
+        let client = Client::builder().build().unwrap_or_default();
         Self {
             client,
             api_base: api_base.into().trim_end_matches('/').to_string(),

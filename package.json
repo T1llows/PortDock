@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "pack:msix": "powershell -ExecutionPolicy Bypass -File scripts/pack-msix.ps1"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

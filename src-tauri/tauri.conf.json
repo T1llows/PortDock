@@ -29,6 +29,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "PortDock",
+    "category": "DeveloperTool",
+    "shortDescription": "Open-source desktop release manager for GitHub, GitLab, Codeberg, and Gitea/Forgejo",
+    "longDescription": "Monitor, download, extract, back up, and launch open-source releases from GitHub, GitLab, Codeberg, and self-hosted Gitea/Forgejo repositories.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

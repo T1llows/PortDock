@@ -18,9 +18,7 @@ pub struct GitLabProvider {
 
 impl GitLabProvider {
     pub fn new() -> Self {
-        let client = Client::builder()
-            .build()
-            .expect("failed to build reqwest client");
+        let client = Client::builder().build().unwrap_or_default();
         Self { client }
     }
 

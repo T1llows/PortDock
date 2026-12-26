@@ -4,12 +4,12 @@ Coloca aquí tus imágenes de fondo (`.jpg`, `.png`, `.webp`, `.avif`).
 
 ## Cómo usar una imagen
 
-1. Copia el archivo en esta carpeta, por ejemplo `vice-city-night.jpg`.
+1. Copia el archivo en esta carpeta, por ejemplo `neon-city-night.jpg`.
 2. Abre [`src/styles/theme.css`](../../styles/theme.css) y, en la **sección C**, descomenta/edita:
 
    ```css
    :root {
-     --app-bg-image: url("../assets/backgrounds/vice-city-night.jpg");
+     --app-bg-image: url("../assets/backgrounds/neon-city-night.jpg");
      --app-bg-overlay-opacity: 0.8; /* 0 = imagen nítida · 1 = solo color de fondo */
    }
    ```

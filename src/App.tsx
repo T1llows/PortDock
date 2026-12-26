@@ -720,8 +720,8 @@ export function App() {
             />
             <h1>Bienvenido a PortDock</h1>
             <p>
-              Monitorea y gestiona releases de tus proyectos y ports desde una
-              interfaz limpia con caché ETag y soporte modular para proveedores.
+              Monitorea, descarga y gestiona releases open-source desde GitHub,
+              GitLab, Codeberg y Gitea/Forgejo con caché ETag.
             </p>
             <button
               type="button"

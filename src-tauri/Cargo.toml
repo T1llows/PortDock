@@ -1,7 +1,7 @@
 [package]
 name = "portdock"
 version = "0.1.0"
-description = "Desktop app to monitor and download repository releases"
+description = "Open-source desktop release manager for GitHub, GitLab, Codeberg, and Gitea/Forgejo"
 edition = "2021"
 
 [lib]

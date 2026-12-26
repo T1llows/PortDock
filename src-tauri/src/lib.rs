@@ -38,7 +38,8 @@ pub fn run() {
             let data_dir = app
                 .path()
                 .app_data_dir()
-                .expect("failed to resolve app data directory");
+                .or_else(|_| app.path().app_local_data_dir())
+                .map_err(|e| format!("Failed to resolve app data directory: {e}"))?;
 
             let storage = Storage::new(data_dir);
             let initial_store = storage.load().unwrap_or_default();

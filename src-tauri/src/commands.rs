@@ -612,8 +612,32 @@ pub fn save_appearance(
     Ok(normalized)
 }
 
+#[cfg(target_os = "windows")]
+fn is_running_in_msix() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentPackageFullName(
+            package_full_name_length: *mut u32,
+            package_full_name: *mut u16,
+        ) -> i32;
+    }
+
+    const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
+    let mut len: u32 = 0;
+    let rc = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+    rc != APPMODEL_ERROR_NO_PACKAGE
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_running_in_msix() -> bool {
+    false
+}
+
 #[tauri::command]
 pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    if is_running_in_msix() {
+        return Ok(false);
+    }
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch()
         .is_enabled()
@@ -622,6 +646,12 @@ pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    if is_running_in_msix() {
+        return Err(
+            "En la versión de Microsoft Store (MSIX), el inicio con Windows se gestiona desde Configuración de Windows → Aplicaciones → Inicio."
+                .to_string(),
+        );
+    }
     use tauri_plugin_autostart::ManagerExt;
     let manager = app.autolaunch();
     let result = if enabled {

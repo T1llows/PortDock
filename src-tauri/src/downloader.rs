@@ -87,8 +87,8 @@ pub fn resolve_default_install_dir(app: &AppHandle) -> PathBuf {
         return home.join("Desktop").join(DEFAULT_BASE_FOLDER_NAME);
     }
     app.path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
         .join(DEFAULT_BASE_FOLDER_NAME)
 }
 
@@ -167,13 +167,13 @@ pub async fn download_and_install(
         downloads_dir.join(format!("{}_{}", req.download_id, safe_asset_name));
 
     let client = reqwest::Client::builder()
-        .user_agent("PortDock/0.2")
+        .user_agent(concat!("PortDock/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("No se pudo inicializar el cliente HTTP: {e}"))?;
 
     let mut http_req = client
         .get(&req.download_url)
-        .header(USER_AGENT, "PortDock/0.2")
+        .header(USER_AGENT, concat!("PortDock/", env!("CARGO_PKG_VERSION")))
         .header(ACCEPT, "application/octet-stream");
 
     if let Some(token) = req

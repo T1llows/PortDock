@@ -54,7 +54,7 @@ fn default_delete_zip_after_extract() -> bool {
 pub const DEFAULT_CHECK_INTERVAL_MINUTES: u32 = 60;
 pub const MIN_CHECK_INTERVAL_MINUTES: u32 = 5;
 pub const MAX_CHECK_INTERVAL_MINUTES: u32 = 24 * 60;
-pub const DEFAULT_THEME_PRESET: &str = "vice-sunset";
+pub const DEFAULT_THEME_PRESET: &str = "neon-sunset";
 
 fn default_check_interval() -> u32 {
     DEFAULT_CHECK_INTERVAL_MINUTES
@@ -262,7 +262,7 @@ mod tests {
         );
         assert!(parsed.notifications_enabled);
         assert_eq!(parsed.appearance, AppearanceSettings::default());
-        assert_eq!(parsed.appearance.preset_id, "vice-sunset");
+        assert_eq!(parsed.appearance.preset_id, "neon-sunset");
     }
 
     #[test]
@@ -341,8 +341,29 @@ mod tests {
             secondary_color: Some("red; background:url(x)".to_string()),
         }
         .normalized();
-        assert_eq!(dirty.preset_id, "vice-sunset");
+        assert_eq!(dirty.preset_id, "neon-sunset");
         assert_eq!(dirty.primary_color.as_deref(), Some("#FF2E93"));
         assert_eq!(dirty.secondary_color, None);
+    }
+
+    #[test]
+    fn empty_dir_loads_default_store_without_panic() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("portdock_empty_store_{nanos}"));
+        let storage = Storage::new(dir.clone());
+
+        let initial = storage.load().expect("empty dir loads default store");
+        assert!(initial.repositories.is_empty());
+        assert_eq!(initial.settings.appearance.preset_id, "neon-sunset");
+
+        storage.save(&initial).expect("save default store");
+        let reloaded = storage.load().expect("reload saved store");
+        assert!(reloaded.repositories.is_empty());
+        assert_eq!(reloaded.settings.appearance.preset_id, "neon-sunset");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

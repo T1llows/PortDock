@@ -370,8 +370,8 @@ mod tests {
             "My_Port__v1.2_alpha_20261224_010500"
         );
         assert_eq!(
-            build_backup_dir_name("vice-port", None, "20261224_010500"),
-            "vice-port_unknown_20261224_010500"
+            build_backup_dir_name("sample-port", None, "20261224_010500"),
+            "sample-port_unknown_20261224_010500"
         );
     }
 

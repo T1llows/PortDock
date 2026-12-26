@@ -181,7 +181,7 @@ export function AddRepoModal({
             <span>Alias corto (opcional)</span>
             <input
               type="text"
-              placeholder="Ej: Port 1"
+              placeholder="Ej: Mi proyecto"
               value={alias}
               onChange={(e) => setAlias(e.target.value)}
             />

@@ -8,7 +8,7 @@
    Estructura del archivo:
      A. Tokens compartidos y derivados   (`:root, [data-theme]`)
      B. Presets de tema                  (`[data-theme="<id>"]`)
-          · vice-sunset (por defecto) · midnight-cyan · neon-emerald · minimal-dark
+          · neon-sunset (por defecto) · midnight-cyan · neon-emerald · minimal-dark
      C. Imagen de fondo personalizada    (`--app-bg-image`)
 
    CÓMO FUNCIONA LA PERSONALIZACIÓN EN VIVO
@@ -187,9 +187,9 @@
    src/theme/presets.ts.
    ============================================================================= */
 
-/* ---- B1. Vice Sunset — por defecto ---- */
+/* ---- B1. Neon Sunset — por defecto ---- */
 :root,
-[data-theme="vice-sunset"] {
+[data-theme="neon-sunset"] {
   /* Colores principales / secundarios */
   --color-primary: #ff2e93; /* magenta neón */
   --color-secondary: #ff8c42; /* naranja atardecer */

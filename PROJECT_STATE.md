@@ -233,7 +233,7 @@ pub trait ReleaseProvider: Send + Sync {
       "checkIntervalMinutes": 60,
       "notificationsEnabled": true,
       "appearance": {
-        "presetId": "vice-sunset",
+        "presetId": "neon-sunset",
         "primaryColor": null,
         "secondaryColor": null
       }
@@ -268,7 +268,7 @@ pub trait ReleaseProvider: Send + Sync {
 | Lógica de tema | `src/theme/*.ts` | Registro de presets, paletas rápidas y `applyAppearance()`. |
 
 - **Cómo funciona el tema en vivo:** `<html data-theme="<preset>">` selecciona el bloque `[data-theme]` de `theme.css`; los colores personalizados se escriben como estilo inline (`--color-primary`, `--color-secondary`, `--color-on-primary` calculado por contraste). Todo lo derivado (degradados, glows, bordes activos, barras, badges, Markdown) usa `color-mix()` sobre esas variables y cambia al instante.
-- **Presets:** `vice-sunset` (por defecto: fondo `#0B0A16`, magenta `#FF2E93`, naranja `#FF8C42`, cian `#00E5FF`), `midnight-cyan`, `neon-emerald`, `minimal-dark`.
+- **Presets:** `neon-sunset` (por defecto: fondo `#0B0A16`, magenta `#FF2E93`, naranja `#FF8C42`, cian `#00E5FF`), `midnight-cyan`, `neon-emerald`, `minimal-dark`.
 - **Persistencia:** `settings.appearance` (`save_appearance`, con debounce de 350 ms) + copia en `localStorage` solo para pintar el tema antes del primer render.
 - **Animaciones (solo `transform` + `opacity`):** cambio de port (panel `slide-in-right`, indicador activo con `scaleY`, items escalonados), pestañas (subrayado `scaleX` + entrada), botones/tarjetas (capas `::before`/`::after` con `opacity`; sin animar `box-shadow` ni colores), progreso de descarga (`scaleX` + shimmer + estado "completado" con *pop*), modales (`useExitTransition` → clase `.is-closing`) y toasts (`ToastHost`).
 - **Pausa en segundo plano:** `useAppPause` pone `.app-paused` en `<html>` cuando `document.visibilityState === 'hidden'`, llega `app-visibility=false` desde Rust o `getCurrentWindow().isMinimized()`; la regla `.app-paused *` fija `animation-play-state: paused` y desactiva transiciones hasta volver a mostrar la app.
@@ -306,7 +306,30 @@ npm run tauri build
 
 > **Nota de entorno Windows:** Visual Studio 18 BuildTools (`vcvars64.bat`) se usa para proveer `cl.exe`/`link.exe` al compilar crates nativos (`ring`, `zip`, `rfd`, `tray-icon`) y PowerShell usa `npm.cmd`/`npx.cmd` debido a la ExecutionPolicy local.
 
-## 12. Pendientes — Próximas fases
+## 12. Auditoría Microsoft Store / MSIX
+
+- **Limpieza de marcas y copy genérico:** renombrado el tema por defecto `vice-sunset` → `neon-sunset` (`src/theme/presets.ts`, `src/styles/theme.css`, `src-tauri/src/storage.rs`), actualizados `src/assets/backgrounds/README.md` (`neon-city-night.jpg`), `src-tauri/src/archive.rs` (`sample-port`), el placeholder de alias en `AddRepoModal.tsx` (`"Ej: Mi proyecto"`) y el texto de bienvenida en `App.tsx` (gestor open-source para GitHub, GitLab, Codeberg y Gitea/Forgejo). Sin menciones restantes a `GTA`/`Vice`/`ViceDock`.
+- **Endurecimiento MSIX / WACK:**
+  - `src-tauri/src/main.rs` mantiene `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`.
+  - `src-tauri/src/lib.rs` resuelve `app_data_dir()` con fallback a `app_local_data_dir()` sin `expect()`.
+  - `src-tauri/src/downloader.rs` evita cualquier fallback a `PathBuf::from(".")` (usa `app_local_data_dir()` / `temp_dir()`) y unifica `User-Agent` con `env!("CARGO_PKG_VERSION")`.
+  - Proveedores (`github.rs`, `gitea.rs`, `gitlab.rs`) reemplazan `expect()` por `unwrap_or_default()` al construir el cliente `reqwest`.
+  - `src-tauri/src/background.rs` cancela descargas activas y elimina el icono de la bandeja (`remove_tray_by_id`) antes de `app.exit(0)`.
+  - `src-tauri/src/commands.rs` detecta ejecución empaquetada mediante `GetCurrentPackageFullName` y protege `get_autostart`/`set_autostart` en MSIX para delegar el inicio automático a `windows.startupTask`.
+- **Privacidad y metadatos:** creado [`PRIVACY.md`](PRIVACY.md) en inglés y completados `publisher`, `category`, `shortDescription` y `longDescription` en `src-tauri/tauri.conf.json` (y `description` en `src-tauri/Cargo.toml`).
+- **Empaquetado MSIX (`winapp` CLI):**
+  - Plantilla [`msix/Package.appxmanifest`](msix/Package.appxmanifest) con versión `0.1.0.0`, capacidades `internetClient` y `runFullTrust`, `windows.startupTask` y placeholders (`YOUR_PACKAGE_NAME`, `YOUR_PUBLISHER_CN`, `YOUR_PUBLISHER_DISPLAY_NAME`).
+  - Script [`scripts/pack-msix.ps1`](scripts/pack-msix.ps1) (npm script `pack:msix`) que valida las dimensiones exactas de los PNG requeridos en `src-tauri/icons/`, verifica placeholders, comprueba `winapp`, compila con `tauri build -- --no-bundle` y empaqueta el `.msix` en `dist-msix/` (añadido a `.gitignore`).
+  - `winapp` CLI no está instalado actualmente en el equipo (`winget install microsoft.winappcli`).
+- **Verificación:**
+  - `cargo fmt -- --check`: ✅ OK
+  - `cargo clippy --all-targets -- -D warnings`: ✅ OK
+  - `cargo test`: ✅ 33 passed, 0 failed (incluye `empty_dir_loads_default_store_without_panic`)
+  - `cargo check`: ✅ OK
+  - `npm.cmd run build`: ✅ OK
+  - `scripts/pack-msix.ps1 -SkipBuild -AllowPlaceholders`: ✅ los 9 íconos MSIX validados con dimensiones exactas (se detiene en `winapp` como se espera).
+
+## 13. Pendientes — Próximas fases
 
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
 - Tokens opcionales por proveedor/host (hoy el PAT en Ajustes aplica solo a GitHub).

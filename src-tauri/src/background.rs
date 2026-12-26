@@ -82,7 +82,17 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                     run_check_cycle(&handle, true).await;
                 });
             }
-            MENU_QUIT => app.exit(0),
+            MENU_QUIT => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    if let Ok(active) = state.active_downloads.lock() {
+                        for flag in active.values() {
+                            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                }
+                let _ = app.remove_tray_by_id(TRAY_ID);
+                app.exit(0);
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

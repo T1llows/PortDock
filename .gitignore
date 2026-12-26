@@ -5,6 +5,7 @@ src-tauri/target/
 # Frontend dependencies & build output
 node_modules/
 dist/
+dist-msix/
 .vite/
 
 # Environment & secrets

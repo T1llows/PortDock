@@ -14,13 +14,13 @@ export interface ThemePreset {
   tagline: string;
 }
 
-export const DEFAULT_PRESET_ID = "vice-sunset";
+export const DEFAULT_PRESET_ID = "neon-sunset";
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
-    id: "vice-sunset",
-    name: "Vice Sunset",
-    tagline: "Atardecer Vice Sunset, neón magenta y naranja",
+    id: "neon-sunset",
+    name: "Neon Sunset",
+    tagline: "Atardecer neón magenta y naranja",
   },
   {
     id: "midnight-cyan",
