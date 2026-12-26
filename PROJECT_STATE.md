@@ -1,4 +1,4 @@
-# PortDock — Project State (Fase 6)
+# PortDock — Project State (Fase 7)
 
 Aplicación de escritorio en **Rust + Tauri v2** para monitorear, descargar, descomprimir, respaldar y ejecutar Releases de repositorios con arquitectura modular basada en el trait `ReleaseProvider`.
 
@@ -22,7 +22,7 @@ PortDock/
 │   ├── api/
 │   │   └── tauri.ts
 │   ├── assets/
-│   │   ├── portdock-icon.svg   # logo maestro vectorial en UI (barra lateral / bienvenida)
+│   │   ├── portdock-icon.svg   # logo maestro monocromático (barra lateral / bienvenida)
 │   │   └── backgrounds/        # ← fondos personalizados (README.md + .gitkeep)
 │   ├── components/
 │   │   ├── Sidebar.tsx
@@ -233,7 +233,7 @@ pub trait ReleaseProvider: Send + Sync {
       "checkIntervalMinutes": 60,
       "notificationsEnabled": true,
       "appearance": {
-        "presetId": "neon-sunset",
+        "presetId": "carbon",
         "primaryColor": null,
         "secondaryColor": null
       }
@@ -262,15 +262,16 @@ pub trait ReleaseProvider: Send + Sync {
 
 | Capa | Archivo | Responsabilidad |
 | --- | --- | --- |
-| Tokens | `src/styles/theme.css` | **Único** lugar con colores, fondos, degradados, glassmorphism, bordes, tipografías, duraciones y `--app-bg-image` / `--app-bg-overlay-opacity`. Comentado por secciones (A tokens compartidos/derivados · B presets · C imagen de fondo). |
+| Tokens | `src/styles/theme.css` | **Único** lugar con colores, superficies, bordes, radios, tipografías, duraciones y `--app-bg-image` / `--app-bg-overlay-opacity`. Sin degradados ni glassmorphism. Comentado por secciones (A tokens compartidos/derivados · B presets · C imagen de fondo). |
 | Layout/componentes | `src/styles/app.css` | Solo `var(--token)`; sin colores literales. |
-| Animaciones | `src/styles/animations.css` | Keyframes, transiciones (solo `transform`/`opacity`), `prefers-reduced-motion` y `.app-paused`. |
+| Animaciones | `src/styles/animations.css` | Keyframes sutiles, transiciones de 120–180 ms con `cubic-bezier(0.2, 0, 0, 1)`, `prefers-reduced-motion` y `.app-paused`. |
 | Lógica de tema | `src/theme/*.ts` | Registro de presets, paletas rápidas y `applyAppearance()`. |
 
-- **Cómo funciona el tema en vivo:** `<html data-theme="<preset>">` selecciona el bloque `[data-theme]` de `theme.css`; los colores personalizados se escriben como estilo inline (`--color-primary`, `--color-secondary`, `--color-on-primary` calculado por contraste). Todo lo derivado (degradados, glows, bordes activos, barras, badges, Markdown) usa `color-mix()` sobre esas variables y cambia al instante.
-- **Presets:** `neon-sunset` (por defecto: fondo `#0B0A16`, magenta `#FF2E93`, naranja `#FF8C42`, cian `#00E5FF`), `midnight-cyan`, `neon-emerald`, `minimal-dark`.
+- **Cómo funciona el tema en vivo:** `<html data-theme="<preset>">` selecciona el bloque `[data-theme]` de `theme.css`; los colores personalizados se escriben como estilo inline (`--color-primary`, `--color-secondary`, `--color-on-primary` calculado por contraste). Todo lo derivado (hover, estados suaves, bordes activos, badges, Markdown) usa `color-mix()` sobre esas variables y cambia al instante.
+- **Presets (rediseño de escritorio nativo):** `carbon` (por defecto: grafito `#0D0E11`/`#13151A`/`#191C22`, acento `#5E6AD2`), `neon` (carbón cálido, coral `#E5487B` + ámbar `#F59E0B`), `emerald` (carbón neutro, `#1BD96A`), `slate` (gris azulado frío de alto contraste, cian `#38BDF8`). Ids antiguos (`neon-sunset`, `midnight-cyan`, `neon-emerald`, `minimal-dark`) se migran en `normalizeAppearance()` vía `LEGACY_PRESET_IDS` (`src/theme/presets.ts`) a `neon`, `slate`, `emerald` y `carbon`.
+- **Sistema visual:** 3 niveles de superficie sólidos (sidebar `--bg-sidebar` < base `--bg-app` < tarjetas `--bg-surface` < modales `--bg-elevated`) separados por bordes de 1px; regla 90/10 (acento solo en botón primario, pestaña activa, progreso y selección); semánticos sobrios (verde = al día, ámbar = actualización, rojo = destructivo); radios 6/8/10px; tipografía `Inter`/`Segoe UI Variable` a 13px y `JetBrains Mono`/`Cascadia Code`/`Consolas` con `tabular-nums` para versiones, tamaños, velocidades y porcentajes; barra lateral de 248px, barra de estado inferior y un único botón primario por vista. Blur solo en el fondo de los modales (`--overlay-blur`).
 - **Persistencia:** `settings.appearance` (`save_appearance`, con debounce de 350 ms) + copia en `localStorage` solo para pintar el tema antes del primer render.
-- **Animaciones (solo `transform` + `opacity`):** cambio de port (panel `slide-in-right`, indicador activo con `scaleY`, items escalonados), pestañas (subrayado `scaleX` + entrada), botones/tarjetas (capas `::before`/`::after` con `opacity`; sin animar `box-shadow` ni colores), progreso de descarga (`scaleX` + shimmer + estado "completado" con *pop*), modales (`useExitTransition` → clase `.is-closing`) y toasts (`ToastHost`).
+- **Animaciones sutiles (120–180 ms, `cubic-bezier(0.2, 0, 0, 1)`):** hover/selección con transición de color de fondo/borde/texto, pestañas con subrayado de acento (`opacity`), progreso de descarga (`scaleX`, sin shimmer), modales (`useExitTransition` → clase `.is-closing`, fundido + 6px) y toasts (`ToastHost`). Sin rebotes, pulsos, halos ni *pop*.
 - **Pausa en segundo plano:** `useAppPause` pone `.app-paused` en `<html>` cuando `document.visibilityState === 'hidden'`, llega `app-visibility=false` desde Rust o `getCurrentWindow().isMinimized()`; la regla `.app-paused *` fija `animation-play-state: paused` y desactiva transiciones hasta volver a mostrar la app.
 - **Reduced motion:** `@media (prefers-reduced-motion: reduce)` reduce animaciones/transiciones a ~0 ms y los spinners pasan a un parpadeo suave de `opacity`.
 
@@ -283,9 +284,10 @@ pub trait ReleaseProvider: Send + Sync {
 | **Poner una imagen de fondo** | Copia la imagen en `src/assets/backgrounds/` y activa `--app-bg-image: url("../assets/backgrounds/mi-fondo.jpg")` en la sección C de `theme.css` (o dentro de un preset para un fondo por tema). Regula la legibilidad con `--app-bg-overlay-opacity`. Ver `src/assets/backgrounds/README.md`. |
 | Cambiar la paleta de botones rápidos | `src/theme/palette.ts` |
 | Ajustar velocidades / curvas | `--dur-*` y `--ease-*` en `theme.css` |
-| Crear/modificar una animación | `src/styles/animations.css` (solo `transform`/`opacity`) |
+| Crear/modificar una animación | `src/styles/animations.css` (mantener 120–180 ms y la curva `--ease-out`) |
 | Cambiar estructura o espaciados de un componente | `src/styles/app.css` (usar siempre `var(--token)`) |
 | Cambiar fuente de títulos | `--font-display*` en `theme.css` |
+| Regenerar el ícono | Edita `src/assets/portdock-icon.svg`, exporta `src-tauri/icons/app-icon.png` (1024×1024) y ejecuta `npm.cmd run tauri icon src-tauri/icons/app-icon.png`; actualiza el comentario con fecha de `src-tauri/build.rs` para que Cargo reincruste el `.ico` en el `.exe`. |
 
 ## 10. Compilar el ejecutable optimizado
 
@@ -329,7 +331,18 @@ npm run tauri build
   - `npm.cmd run build`: ✅ OK
   - `scripts/pack-msix.ps1 -SkipBuild -AllowPlaceholders`: ✅ los 9 íconos MSIX validados con dimensiones exactas (se detiene en `winapp` como se espera).
 
-## 13. Pendientes — Próximas fases
+## 13. Rediseño visual "escritorio nativo" (Fase 7)
+
+- **Objetivo:** eliminar la estética genérica de IA (gradientes en texto, halos neón, glassmorphism, blobs de fondo, botones pill) y acercar la UI a Modrinth App / Linear / Raycast. Sin cambios en comandos Tauri, descargas, backups, onboarding ni ajustes.
+- **`src/styles/theme.css`:** reescrito sin degradados ni glows; nuevos presets `carbon` (por defecto), `neon`, `emerald`, `slate`; tokens de superficie, bordes `rgba(255,255,255,0.07)`, radios y tipografías (UI + mono).
+- **`src/styles/app.css`:** layout compacto (sidebar 248px, controles de 30px, texto 13px), tarjetas sólidas, badges rectangulares, scrollbars finas, switches de 32×18, Markdown estilo documentación de GitHub (tablas, bloques de código enmarcados, encabezados con separador).
+- **`src/styles/animations.css`:** transiciones de 120–180 ms, sin shimmer/ping/breathe/pop; se mantienen `.app-paused` y `prefers-reduced-motion`.
+- **Frontend:** `Sidebar.tsx` (botón *Agregar* secundario, punto verde/ámbar de estado, versiones en mono, proveedor en la fila de versión), `RepoDetail.tsx` (único primario: *Ejecutar Port*; *Buscar actualizaciones*, *Descargar* y *Ver notas y descargas* pasan a secundario), `App.tsx` (barra de estado inferior con repositorios en seguimiento / con actualización), `AppearancePanel.tsx` (textos de ayuda), `theme/presets.ts` (`DEFAULT_PRESET_ID = "carbon"` + migración de ids antiguos), `theme/palette.ts` (paletas sobrias). El selector libre de color principal/secundario queda intacto.
+- **Rust (solo datos):** `DEFAULT_THEME_PRESET` = `"carbon"` en `src-tauri/src/storage.rs` (y sus tests); `backgroundColor` de la ventana `#13151A` en `tauri.conf.json`.
+- **Ícono monocromático:** tile redondeado sólido `#141519` con borde 1px `rgba(255,255,255,0.12)` y monograma "P" `#F4F4F5`, sin degradados. SVG en `src/assets/portdock-icon.svg`, `src-tauri/icons/portdock-icon.svg` y `public/favicon.svg`; PNG maestro `src-tauri/icons/app-icon.png` (1024×1024) y todos los íconos nativos (`.ico`, `.icns`, PNGs, Appx, iOS, Android, bandeja) regenerados con `npm.cmd run tauri icon src-tauri/icons/app-icon.png`. `src-tauri/build.rs` actualizado (comentario con fecha 2026-12-24) para forzar la reincrustación del ícono en el `.exe`.
+- **Verificación Fase 7:** `npm.cmd run build` (`tsc --noEmit && vite build`) ✅ OK, `cargo fmt -- --check` ✅ OK, `cargo check --all-targets` ✅ OK, `cargo test` ✅ 33 passed / 0 failed. Consistencia CSS/SVG/JSON validada (sin variables huérfanas, sin hex ni gradientes fuera de `theme.css`, llaves balanceadas y los 3 SVG idénticos). `.appearance-grid` fijado en `2×2` tanto en el modal de bienvenida como en Ajustes → Apariencia. Pendiente de revisión visual manual en escritorio.
+
+## 14. Pendientes — Próximas fases
 
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
 - Tokens opcionales por proveedor/host (hoy el PAT en Ajustes aplica solo a GitHub).

@@ -14,27 +14,38 @@ export interface ThemePreset {
   tagline: string;
 }
 
-export const DEFAULT_PRESET_ID = "neon-sunset";
+export const DEFAULT_PRESET_ID = "carbon";
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
-    id: "neon-sunset",
-    name: "Neon Sunset",
-    tagline: "Atardecer neón magenta y naranja",
+    id: "carbon",
+    name: "Carbon",
+    tagline: "Grafito neutro con acento índigo",
   },
   {
-    id: "midnight-cyan",
-    name: "Midnight Cyan",
-    tagline: "Azul medianoche con acentos cian eléctrico",
+    id: "neon",
+    name: "Neon",
+    tagline: "Atardecer sobrio: coral y ámbar sobre carbón",
   },
   {
-    id: "neon-emerald",
-    name: "Neon Emerald",
-    tagline: "Verde esmeralda neón sobre negro profundo",
+    id: "emerald",
+    name: "Emerald",
+    tagline: "Carbón neutro con verde esmeralda",
   },
   {
-    id: "minimal-dark",
-    name: "Minimal Dark",
-    tagline: "Sobrio, sin mayúsculas ni brillos exagerados",
+    id: "slate",
+    name: "Slate",
+    tagline: "Gris azulado frío con acento cian",
   },
 ];
+
+/**
+ * Ids de temas anteriores → tema equivalente actual.
+ * Permite que las preferencias guardadas por versiones previas sigan funcionando.
+ */
+export const LEGACY_PRESET_IDS: Record<string, string> = {
+  "neon-sunset": "neon",
+  "midnight-cyan": "slate",
+  "neon-emerald": "emerald",
+  "minimal-dark": "carbon",
+};

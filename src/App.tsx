@@ -793,6 +793,26 @@ export function App() {
         />
       )}
 
+      <footer className="status-bar">
+        <span>
+          <span className="mono">{repositories.length}</span>{" "}
+          {repositories.length === 1
+            ? "repositorio en seguimiento"
+            : "repositorios en seguimiento"}
+        </span>
+        {repositories.some((r) => r.hasUpdate) && (
+          <>
+            <span className="status-bar-sep">·</span>
+            <span>
+              <span className="mono">
+                {repositories.filter((r) => r.hasUpdate).length}
+              </span>{" "}
+              con actualización disponible
+            </span>
+          </>
+        )}
+      </footer>
+
       <ToastHost toasts={toasts} onDismiss={dismissToast} />
 
       {execModal && (

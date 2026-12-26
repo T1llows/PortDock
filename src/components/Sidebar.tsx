@@ -50,12 +50,11 @@ export function Sidebar({
             src={portdockLogo}
             alt="PortDock"
             className="brand-logo"
-            width={34}
-            height={34}
+            width={28}
+            height={28}
           />
           <div className="brand-text">
             <span className="brand-title">PortDock</span>
-            <span className="brand-subtitle">Release Monitor</span>
           </div>
         </div>
         {pendingCount > 0 && (
@@ -83,7 +82,7 @@ export function Sidebar({
         <div className="sidebar-actions">
           <button
             type="button"
-            className="btn btn-primary btn-full"
+            className="btn btn-secondary btn-full"
             onClick={onOpenAddModal}
           >
             <Plus size={15} />
@@ -124,19 +123,24 @@ export function Sidebar({
               >
                 <div className="repo-item-top">
                   <span className="repo-alias">{repo.alias}</span>
-                  {repo.hasUpdate && (
+                  {repo.hasUpdate ? (
                     <span
                       className="update-dot"
                       title="Actualización pendiente"
                       aria-label="Actualización pendiente"
                     />
+                  ) : (
+                    repo.latestVersion && (
+                      <span
+                        className="status-dot"
+                        title="Al día"
+                        aria-label="Al día"
+                      />
+                    )
                   )}
                 </div>
                 <span className="repo-slug">
                   {repo.owner}/{repo.repo}
-                </span>
-                <span className="repo-provider-meta" title={repo.baseUrl}>
-                  {providerInfo.fullLabel}
                 </span>
                 <div className="repo-meta">
                   <span className="version-tag">
@@ -145,6 +149,9 @@ export function Sidebar({
                   <span className="version-arrow">→</span>
                   <span className="version-tag latest">
                     {repo.latestVersion ?? "—"}
+                  </span>
+                  <span className="repo-provider-meta" title={repo.baseUrl}>
+                    {providerInfo.fullLabel}
                   </span>
                 </div>
               </button>

@@ -316,7 +316,7 @@ export function RepoDetail({
 
           <button
             type="button"
-            className="btn btn-success"
+            className="btn btn-primary"
             onClick={() => onLaunchPort(repo)}
             title={
               repo.executablePath
@@ -342,7 +342,7 @@ export function RepoDetail({
 
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-secondary"
             onClick={() => onCheckUpdates(repo.id)}
             disabled={isChecking}
           >
@@ -579,13 +579,17 @@ export function RepoDetail({
                           {asset.name}
                         </span>
                         <div className="asset-meta">
-                          <span>{formatBytes(asset.size)}</span>
+                          <span className="asset-size">
+                            {formatBytes(asset.size)}
+                          </span>
                           {asset.downloadCount !== null && (
-                            <span>{asset.downloadCount} desc.</span>
+                            <span className="asset-size">
+                              {asset.downloadCount} desc.
+                            </span>
                           )}
                           <button
                             type="button"
-                            className="btn btn-primary btn-sm"
+                            className="btn btn-secondary btn-sm"
                             disabled={isDownloading}
                             onClick={() =>
                               onDownloadAsset(
@@ -778,7 +782,7 @@ export function RepoDetail({
                       <div className="release-actions">
                         <button
                           type="button"
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-secondary btn-sm"
                           onClick={() => {
                             setSelectedReleaseId(release.id);
                             setActiveTab("release");

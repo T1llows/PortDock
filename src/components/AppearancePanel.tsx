@@ -163,7 +163,7 @@ export function AppearancePanel({ appearance, onChange }: AppearancePanelProps) 
       <h3>Colores de acento</h3>
       <ColorSetting
         label="Color principal"
-        hint="botones, bordes activos, barras y badges"
+        hint="botón primario, pestaña activa, progreso y selección"
         value={primary}
         palette={PRIMARY_PALETTE}
         isCustom={!!appearance.primaryColor}
@@ -172,7 +172,7 @@ export function AppearancePanel({ appearance, onChange }: AppearancePanelProps) 
       />
       <ColorSetting
         label="Color secundario"
-        hint="degradados, detalles y resplandores"
+        hint="detalles y elementos secundarios"
         value={secondary}
         palette={SECONDARY_PALETTE}
         isCustom={!!appearance.secondaryColor}

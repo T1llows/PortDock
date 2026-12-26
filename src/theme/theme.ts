@@ -1,5 +1,9 @@
 import type { AppearanceSettings } from "../types";
-import { DEFAULT_PRESET_ID, THEME_PRESETS } from "./presets";
+import {
+  DEFAULT_PRESET_ID,
+  LEGACY_PRESET_IDS,
+  THEME_PRESETS,
+} from "./presets";
 
 /**
  * Motor de temas: traduce `AppearanceSettings` a atributos/variables CSS sobre <html>.
@@ -38,9 +42,10 @@ function inkFor(hex: string): string {
 export function normalizeAppearance(
   value: Partial<AppearanceSettings> | null | undefined,
 ): AppearanceSettings {
+  const rawId = value?.presetId ? LEGACY_PRESET_IDS[value.presetId] ?? value.presetId : null;
   const presetId =
-    value?.presetId && THEME_PRESETS.some((p) => p.id === value.presetId)
-      ? value.presetId
+    rawId && THEME_PRESETS.some((p) => p.id === rawId)
+      ? rawId
       : DEFAULT_PRESET_ID;
   return {
     presetId,

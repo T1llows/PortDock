@@ -1,22 +1,30 @@
 /* =============================================================================
    PortDock — Design tokens (theme.css)
    -----------------------------------------------------------------------------
-   ÚNICO lugar donde viven colores, fondos, degradados, bordes, tipografías y
+   ÚNICO lugar donde viven colores, fondos, bordes, tipografías, radios y
    duraciones. Los componentes (app.css / animations.css / TSX) SOLO consumen
    `var(--token)`; nunca hardcodean un color.
+
+   Filosofía visual: app de escritorio sobria y densa (Linear / Raycast /
+   Modrinth App).
+     · 3 niveles de superficie sólidos, separados por bordes finos de 1px.
+     · Regla 90/10: neutros oscuros + texto suave; el color de acento solo en el
+       botón primario, la pestaña activa, la barra de progreso y la selección.
+     · Sin degradados, sin halos de color, sin glassmorphism.
+     · Semánticos sobrios: verde = al día, ámbar = actualización, rojo = destructivo.
 
    Estructura del archivo:
      A. Tokens compartidos y derivados   (`:root, [data-theme]`)
      B. Presets de tema                  (`[data-theme="<id>"]`)
-          · neon-sunset (por defecto) · midnight-cyan · neon-emerald · minimal-dark
+          · carbon (por defecto) · neon · emerald · slate
      C. Imagen de fondo personalizada    (`--app-bg-image`)
 
    CÓMO FUNCIONA LA PERSONALIZACIÓN EN VIVO
      · `<html data-theme="...">` selecciona el preset (lo gestiona src/theme/theme.ts).
      · Ajustes → Apariencia escribe `--color-primary`, `--color-secondary` y
        `--color-on-primary` como estilo inline sobre <html>; todo lo derivado
-       (degradados, glows, bordes activos, badges, barras) se recalcula solo
-       porque usa `color-mix()` sobre esas variables.
+       (hover, estados suaves, bordes activos, badges) se recalcula solo porque
+       usa `color-mix()` sobre esas variables.
      · Cada tarjeta de vista previa lleva su propio `data-theme`, por eso el
        bloque A también se aplica a `[data-theme]` (se recalcula por elemento).
    ============================================================================= */
@@ -28,71 +36,34 @@
 :root,
 [data-theme] {
   /* ---- A1. Colores semánticos (estado) ---- */
-  --color-ink: #0a0a12; /* texto oscuro (sobre colores claros) */
+  --color-ink: #0d0e11; /* texto oscuro (sobre colores claros) */
   --color-paper: #ffffff; /* texto claro (sobre colores oscuros) */
-  --color-success: #2ee59d;
-  --color-warning: #ffb547;
-  --color-danger: #ff5c7a;
+  --color-success: #3dbd7d; /* al día / instalado */
+  --color-warning: #e2a03f; /* actualización disponible */
+  --color-danger: #e5575f; /* solo acciones destructivas / errores */
   --color-info: var(--color-tertiary);
 
   /* ---- A2. Derivados de los colores principal / secundario ---- */
-  --color-primary-hover: color-mix(in srgb, var(--color-primary) 82%, white);
-  --color-primary-soft: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  --color-primary-hover: color-mix(in srgb, var(--color-primary) 86%, white);
+  --color-primary-active: color-mix(in srgb, var(--color-primary) 88%, black);
+  --color-primary-soft: color-mix(in srgb, var(--color-primary) 14%, transparent);
   --color-primary-softer: color-mix(in srgb, var(--color-primary) 8%, transparent);
-  --color-primary-text: color-mix(in srgb, var(--color-primary) 62%, white);
-  --color-secondary-soft: color-mix(in srgb, var(--color-secondary) 18%, transparent);
-  --color-secondary-text: color-mix(in srgb, var(--color-secondary) 70%, white);
-  --color-tertiary-soft: color-mix(in srgb, var(--color-tertiary) 14%, transparent);
-  --color-tertiary-text: color-mix(in srgb, var(--color-tertiary) 70%, white);
-  --color-success-soft: color-mix(in srgb, var(--color-success) 16%, transparent);
-  --color-warning-soft: color-mix(in srgb, var(--color-warning) 16%, transparent);
-  --color-danger-soft: color-mix(in srgb, var(--color-danger) 16%, transparent);
-  --color-danger-text: color-mix(in srgb, var(--color-danger) 70%, white);
+  --color-primary-text: color-mix(in srgb, var(--color-primary) 68%, white);
+  --color-secondary-soft: color-mix(in srgb, var(--color-secondary) 14%, transparent);
+  --color-secondary-text: color-mix(in srgb, var(--color-secondary) 72%, white);
+  --color-tertiary-soft: color-mix(in srgb, var(--color-tertiary) 12%, transparent);
+  --color-tertiary-text: color-mix(in srgb, var(--color-tertiary) 72%, white);
+  --color-success-soft: color-mix(in srgb, var(--color-success) 14%, transparent);
+  --color-success-text: color-mix(in srgb, var(--color-success) 80%, white);
+  --color-warning-soft: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  --color-warning-text: color-mix(in srgb, var(--color-warning) 78%, white);
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  --color-danger-text: color-mix(in srgb, var(--color-danger) 72%, white);
 
-  /* ---- A3. Degradados ---- */
-  --gradient-brand: linear-gradient(
-    135deg,
-    var(--color-primary),
-    var(--color-secondary)
-  );
-  --gradient-brand-hover: linear-gradient(
-    135deg,
-    var(--color-primary-hover),
-    color-mix(in srgb, var(--color-secondary) 82%, white)
-  );
-  --gradient-sunset: linear-gradient(
-    120deg,
-    var(--color-primary) 0%,
-    var(--color-secondary) 55%,
-    var(--color-tertiary) 100%
-  );
-  --gradient-progress: linear-gradient(
-    90deg,
-    var(--color-primary),
-    var(--color-secondary)
-  );
-  --gradient-title: linear-gradient(
-    90deg,
-    var(--text-strong) 0%,
-    var(--color-secondary-text) 100%
-  );
-  --gradient-success: linear-gradient(
-    135deg,
-    var(--color-success),
-    color-mix(in srgb, var(--color-success) 60%, var(--color-tertiary))
-  );
-  /* Resplandor ambiental de fondo (dos focos de luz suaves) */
-  --bg-ambient:
-    radial-gradient(
-      900px 520px at 88% -12%,
-      color-mix(in srgb, var(--color-primary) 20%, transparent),
-      transparent 62%
-    ),
-    radial-gradient(
-      760px 520px at -6% 108%,
-      color-mix(in srgb, var(--color-secondary) 15%, transparent),
-      transparent 62%
-    );
+  /* ---- A3. Estados interactivos neutros (superponen sobre cualquier superficie) ---- */
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: rgba(255, 255, 255, 0.08);
+  --bg-subtle: rgba(255, 255, 255, 0.03);
 
   /* ---- A4. Imagen de fondo personalizada (ver sección C) ---- */
   --app-bg-image: none;
@@ -100,84 +71,74 @@
   --app-bg-size: cover;
   --app-bg-position: center;
 
-  /* ---- A5. Glassmorphism ---- */
-  --glass-blur: 16px;
-  --glass-bg-strong: color-mix(in srgb, var(--bg-surface) 92%, transparent);
-  --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
-
-  /* ---- A6. Bordes y radios ---- */
+  /* ---- A5. Bordes y radios ---- */
   --border-width: 1px;
-  --border-active: color-mix(in srgb, var(--color-primary) 80%, transparent);
-  --border-glow: color-mix(in srgb, var(--color-primary) 45%, transparent);
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 16px;
-  --radius-pill: 999px;
+  --border-active: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  --radius-sm: 6px; /* botones, inputs, filas */
+  --radius: 8px; /* tarjetas */
+  --radius-lg: 10px; /* modales */
+  --radius-badge: 4px;
+  --radius-pill: 999px; /* solo puntos, switches y barras de progreso */
 
-  /* ---- A7. Sombras y glows ---- */
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55);
-  --glow-primary: 0 0 0 1px color-mix(in srgb, var(--color-primary) 55%, transparent),
-    0 6px 22px color-mix(in srgb, var(--color-primary) 38%, transparent);
-  --glow-secondary: 0 6px 22px color-mix(in srgb, var(--color-secondary) 38%, transparent);
-  --glow-success: 0 6px 22px color-mix(in srgb, var(--color-success) 40%, transparent);
+  /* ---- A6. Sombras (neutras, nunca de color) ---- */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
 
-  /* ---- A8. Tipografías ---- */
-  --font-body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
-    sans-serif;
-  --font-mono: "Cascadia Code", Consolas, monospace;
-  /* Títulos: bold condensada (Bahnschrift en Windows; fallbacks condensados) */
-  --font-display: "Bahnschrift SemiBold Condensed", "Bahnschrift Condensed",
-    "Oswald", "Roboto Condensed", "Arial Narrow", Impact, sans-serif;
-  --font-display-weight: 700;
-  --font-display-transform: uppercase;
-  --font-display-tracking: 0.05em;
-  --font-size-base: 14px;
+  /* ---- A7. Tipografías ---- */
+  --font-body: "Inter", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI",
+    system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Cascadia Mono", Consolas,
+    monospace;
+  --font-display: var(--font-body);
+  --font-display-weight: 600;
+  --font-display-transform: none;
+  --font-display-tracking: -0.01em;
+  --font-size-base: 13px;
 
-  /* ---- A9. Duraciones y curvas (consumidas por animations.css) ---- */
+  /* ---- A8. Duraciones y curvas (consumidas por animations.css) ---- */
   --dur-instant: 90ms;
-  --dur-fast: 150ms;
-  --dur-base: 240ms;
-  --dur-slow: 420ms;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 120ms;
+  --dur-base: 150ms;
+  --dur-slow: 180ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.2, 0, 0, 1);
 
-  /* ---- A10. Badges ("NUEVA ACTUALIZACIÓN", versiones, estados) ---- */
-  --badge-update-bg: var(--gradient-brand);
-  --badge-update-text: var(--color-on-primary);
+  /* ---- A9. Badges (versiones, estados) ---- */
+  --badge-update-bg: var(--color-warning-soft);
+  --badge-update-text: var(--color-warning-text);
+  --badge-update-border: color-mix(in srgb, var(--color-warning) 35%, transparent);
   --badge-provider-bg: var(--bg-hover);
   --badge-provider-text: var(--text-muted);
-  --badge-tag-bg: var(--bg-elevated);
+  --badge-tag-bg: var(--bg-hover);
   --badge-tag-text: var(--text);
   --badge-latest-bg: var(--color-primary-soft);
   --badge-latest-text: var(--color-primary-text);
   --badge-installed-bg: var(--color-success-soft);
-  --badge-installed-text: var(--color-success);
-  --badge-prerelease-bg: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  --badge-installed-text: var(--color-success-text);
+  --badge-prerelease-bg: var(--bg-hover);
   --badge-prerelease-text: var(--text-muted);
 
-  /* ---- A11. Markdown (alto contraste sobre fondo oscuro) ---- */
-  --md-text: color-mix(in srgb, var(--text) 94%, transparent);
+  /* ---- A10. Markdown (estilo documentación de GitHub, contraste descansado) ---- */
+  --md-text: color-mix(in srgb, var(--text) 90%, var(--bg-surface));
   --md-heading: var(--text-strong);
   --md-link: var(--color-tertiary-text);
-  --md-link-hover: var(--color-tertiary);
-  --md-code-bg: color-mix(in srgb, var(--text) 10%, var(--bg-app));
-  --md-code-text: color-mix(in srgb, var(--color-secondary) 38%, var(--text-strong));
-  --md-pre-bg: color-mix(in srgb, black 55%, var(--bg-app));
+  --md-link-hover: var(--color-tertiary-text);
+  --md-code-bg: rgba(255, 255, 255, 0.08);
+  --md-code-text: var(--text);
+  --md-pre-bg: var(--bg-sidebar);
   --md-pre-text: var(--text);
-  --md-quote-bg: var(--color-primary-softer);
-  --md-quote-bar: var(--color-primary);
-  --md-table-head-bg: color-mix(in srgb, var(--text) 8%, var(--bg-surface));
-  --md-table-stripe: color-mix(in srgb, var(--text) 3%, transparent);
+  --md-quote-bar: var(--border-strong);
+  --md-quote-text: var(--text-muted);
+  --md-table-head-bg: rgba(255, 255, 255, 0.05);
+  --md-table-stripe: rgba(255, 255, 255, 0.025);
   --md-rule: var(--border);
 
-  /* ---- A12. Superficies auxiliares ---- */
-  --overlay-backdrop: rgba(4, 3, 12, 0.7);
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-primary) 35%, transparent);
-  --scrollbar-thumb: color-mix(in srgb, var(--text) 18%, transparent);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--color-primary) 55%, transparent);
+  /* ---- A11. Superficies auxiliares ---- */
+  --overlay-backdrop: rgba(0, 0, 0, 0.6);
+  --overlay-blur: 3px; /* único blur permitido: detrás de los modales */
+  --focus-color: color-mix(in srgb, var(--color-primary) 65%, transparent);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
 }
 
 /* =============================================================================
@@ -185,125 +146,97 @@
    Cada preset DEBE definir el set completo de abajo. Para añadir uno nuevo:
    copia un bloque, cambia el id en `[data-theme="..."]` y registra el id en
    src/theme/presets.ts.
+   Niveles de superficie:  sidebar (más oscuro) < app (base) < surface (tarjetas)
+   < elevated (modales, menús).
    ============================================================================= */
 
-/* ---- B1. Neon Sunset — por defecto ---- */
+/* ---- B1. Carbon — por defecto (grafito neutro, acento índigo) ---- */
 :root,
-[data-theme="neon-sunset"] {
-  /* Colores principales / secundarios */
-  --color-primary: #ff2e93; /* magenta neón */
-  --color-secondary: #ff8c42; /* naranja atardecer */
-  --color-tertiary: #00e5ff; /* cian eléctrico */
-  --color-on-primary: #ffffff; /* texto sobre botones primarios */
+[data-theme="carbon"] {
+  --color-primary: #5e6ad2;
+  --color-secondary: #8e96e8;
+  --color-tertiary: #6ea8fe;
+  --color-on-primary: #ffffff;
 
-  /* Fondos */
-  --bg-app: #0b0a16;
-  --bg-sidebar: #0f0d1f;
-  --bg-surface: #16122b;
-  --bg-elevated: #1e1938;
-  --bg-hover: #282246;
-  --bg-input: #0d0b1b;
+  --bg-sidebar: #0d0e11;
+  --bg-app: #13151a;
+  --bg-surface: #191c22;
+  --bg-elevated: #1f232a;
+  --bg-input: #0f1115;
 
-  /* Texto */
-  --text: #f4f1ff;
-  --text-strong: #ffffff;
-  --text-muted: #aaa3cc;
+  --text: #ededef;
+  --text-strong: #f7f7f8;
+  --text-muted: #9a9ca6;
+  --text-faint: #6b6e78;
 
-  /* Bordes */
-  --border: #2d2655;
-  --border-strong: #433a78;
-
-  /* Glassmorphism */
-  --glass-bg: rgba(27, 22, 54, 0.62);
-  --glass-border: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.12);
 }
 
-/* ---- B2. Midnight Cyan ---- */
-[data-theme="midnight-cyan"] {
-  --color-primary: #00d4ff;
-  --color-secondary: #4d7cff;
-  --color-tertiary: #b392ff;
+/* ---- B2. Neon — atardecer maduro sobre carbón (coral + ámbar suave) ---- */
+[data-theme="neon"] {
+  --color-primary: #e5487b;
+  --color-secondary: #f59e0b;
+  --color-tertiary: #f0a58a;
+  --color-on-primary: #ffffff;
+
+  --bg-sidebar: #0e0d0f;
+  --bg-app: #151316;
+  --bg-surface: #1c1a1e;
+  --bg-elevated: #232126;
+  --bg-input: #100f11;
+
+  --text: #ededef;
+  --text-strong: #f8f6f7;
+  --text-muted: #a09ca3;
+  --text-faint: #6f6b73;
+
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.12);
+}
+
+/* ---- B3. Emerald — carbón neutro con verde esmeralda (estilo Modrinth) ---- */
+[data-theme="emerald"] {
+  --color-primary: #1bd96a;
+  --color-secondary: #5be3a0;
+  --color-tertiary: #5ec8e8;
+  --color-on-primary: #04140a;
+
+  --bg-sidebar: #0e0f10;
+  --bg-app: #131516;
+  --bg-surface: #191c1d;
+  --bg-elevated: #202425;
+  --bg-input: #0f1112;
+
+  --text: #ececee;
+  --text-strong: #f6f7f7;
+  --text-muted: #9a9fa2;
+  --text-faint: #6a6f72;
+
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.12);
+}
+
+/* ---- B4. Slate — gris azulado frío de alto contraste (acento cian) ---- */
+[data-theme="slate"] {
+  --color-primary: #38bdf8;
+  --color-secondary: #7dd3fc;
+  --color-tertiary: #a5b4fc;
   --color-on-primary: #04121c;
 
-  --bg-app: #070d17;
-  --bg-sidebar: #0a1220;
-  --bg-surface: #0f1a2b;
-  --bg-elevated: #152339;
-  --bg-hover: #1c2e49;
-  --bg-input: #08111d;
+  --bg-sidebar: #0a0e14;
+  --bg-app: #0f141c;
+  --bg-surface: #151b25;
+  --bg-elevated: #1c2430;
+  --bg-input: #0b1017;
 
-  --text: #e8f1ff;
+  --text: #f1f5f9;
   --text-strong: #ffffff;
-  --text-muted: #8fa6c7;
+  --text-muted: #94a3b8;
+  --text-faint: #64748b;
 
-  --border: #1d3150;
-  --border-strong: #2c4872;
-
-  --glass-bg: rgba(15, 28, 48, 0.62);
-  --glass-border: rgba(160, 210, 255, 0.12);
-}
-
-/* ---- B3. Neon Emerald ---- */
-[data-theme="neon-emerald"] {
-  --color-primary: #19f59a;
-  --color-secondary: #b6f23a;
-  --color-tertiary: #22d3ee;
-  --color-on-primary: #03140c;
-
-  --bg-app: #050f0b;
-  --bg-sidebar: #08150f;
-  --bg-surface: #0c1d15;
-  --bg-elevated: #12291e;
-  --bg-hover: #1a3a2a;
-  --bg-input: #06120c;
-
-  --text: #e9fff4;
-  --text-strong: #ffffff;
-  --text-muted: #8cb5a1;
-
-  --border: #1a3d2c;
-  --border-strong: #286149;
-
-  --glass-bg: rgba(12, 30, 21, 0.62);
-  --glass-border: rgba(170, 255, 215, 0.12);
-}
-
-/* ---- B4. Minimal Dark ---- */
-[data-theme="minimal-dark"] {
-  --color-primary: #7c8cff;
-  --color-secondary: #a78bfa;
-  --color-tertiary: #67b7ff;
-  --color-on-primary: #0b0c14;
-
-  --bg-app: #101114;
-  --bg-sidebar: #14161a;
-  --bg-surface: #1a1c21;
-  --bg-elevated: #21242a;
-  --bg-hover: #2a2e36;
-  --bg-input: #121317;
-
-  --text: #e8e9ee;
-  --text-strong: #ffffff;
-  --text-muted: #8f94a3;
-
-  --border: #2a2d35;
-  --border-strong: #3a3e49;
-
-  --glass-bg: rgba(26, 28, 33, 0.78);
-  --glass-border: rgba(255, 255, 255, 0.07);
-
-  /* Estilo sobrio: sin mayúsculas ni fuente condensada, glow muy suave */
-  --font-display: var(--font-body);
-  --font-display-weight: 650;
-  --font-display-transform: none;
-  --font-display-tracking: 0;
-  --glass-blur: 8px;
-  --bg-ambient: radial-gradient(
-    800px 420px at 90% -10%,
-    color-mix(in srgb, var(--color-primary) 9%, transparent),
-    transparent 62%
-  );
-  --gradient-brand: linear-gradient(135deg, var(--color-primary), var(--color-secondary));
+  --border: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.24);
 }
 
 /* =============================================================================
