@@ -2,9 +2,13 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::providers::{ProviderKind, ReadmeInfo, ReleaseInfo};
+use crate::providers::{ProviderKind, ReadmeInfo, ReleaseInfo, DEFAULT_GITHUB_BASE_URL};
 
 const STATE_FILE_NAME: &str = "portdock_state.json";
+
+fn default_repo_base_url() -> String {
+    DEFAULT_GITHUB_BASE_URL.to_string()
+}
 
 /// Tracked repository metadata and cached release information.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -13,6 +17,8 @@ pub struct TrackedRepo {
     pub id: String,
     pub alias: String,
     pub provider: ProviderKind,
+    #[serde(default = "default_repo_base_url")]
+    pub base_url: String,
     pub owner: String,
     pub repo: String,
     pub etag: Option<String>,
@@ -276,6 +282,48 @@ mod tests {
         }"#;
         let parsed: TrackedRepo = serde_json::from_str(legacy).expect("legacy repo parse");
         assert_eq!(parsed.custom_install_dir, None);
+        assert_eq!(parsed.base_url, "https://github.com");
+    }
+
+    #[test]
+    fn gitea_and_gitlab_repos_roundtrip_with_base_url() {
+        let gitea_json = r#"{
+            "id": "repo-2",
+            "alias": "Codeberg Port",
+            "provider": "gitea",
+            "baseUrl": "https://codeberg.org",
+            "owner": "forgejo",
+            "repo": "forgejo",
+            "etag": null,
+            "installedVersion": null,
+            "latestVersion": null,
+            "hasUpdate": false,
+            "lastCheckedAt": null,
+            "cachedReleases": []
+        }"#;
+        let gitea_repo: TrackedRepo = serde_json::from_str(gitea_json).expect("gitea repo parse");
+        assert_eq!(gitea_repo.provider, ProviderKind::Gitea);
+        assert_eq!(gitea_repo.base_url, "https://codeberg.org");
+
+        let gitlab_json = r#"{
+            "id": "repo-3",
+            "alias": "Self-hosted GitLab",
+            "provider": "gitlab",
+            "baseUrl": "https://gitlab.example.org",
+            "owner": "group/sub",
+            "repo": "port",
+            "etag": null,
+            "installedVersion": null,
+            "latestVersion": null,
+            "hasUpdate": false,
+            "lastCheckedAt": null,
+            "cachedReleases": []
+        }"#;
+        let gitlab_repo: TrackedRepo =
+            serde_json::from_str(gitlab_json).expect("gitlab repo parse");
+        assert_eq!(gitlab_repo.provider, ProviderKind::GitLab);
+        assert_eq!(gitlab_repo.base_url, "https://gitlab.example.org");
+        assert_eq!(gitlab_repo.owner, "group/sub");
     }
 
     #[test]

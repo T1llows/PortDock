@@ -1,4 +1,4 @@
-# PortDock — Project State (Fase 5)
+# PortDock — Project State (Fase 6)
 
 Aplicación de escritorio en **Rust + Tauri v2** para monitorear, descargar, descomprimir, respaldar y ejecutar Releases de repositorios con arquitectura modular basada en el trait `ReleaseProvider`.
 
@@ -8,6 +8,8 @@ Aplicación de escritorio en **Rust + Tauri v2** para monitorear, descargar, des
 PortDock/
 ├── .gitignore
 ├── index.html
+├── public/
+│   └── favicon.svg             # favicon vectorial de PortDock
 ├── package.json
 ├── tsconfig.json
 ├── tsconfig.node.json
@@ -16,10 +18,12 @@ PortDock/
 ├── src/
 │   ├── main.tsx
 │   ├── App.tsx
+│   ├── vite-env.d.ts           # tipos Vite para imports de assets (.svg, etc.)
 │   ├── api/
 │   │   └── tauri.ts
 │   ├── assets/
-│   │   └── backgrounds/          # ← fondos personalizados (README.md + .gitkeep)
+│   │   ├── portdock-icon.svg   # logo maestro vectorial en UI (barra lateral / bienvenida)
+│   │   └── backgrounds/        # ← fondos personalizados (README.md + .gitkeep)
 │   ├── components/
 │   │   ├── Sidebar.tsx
 │   │   ├── AddRepoModal.tsx
@@ -44,8 +48,10 @@ PortDock/
 │   │   ├── presets.ts            # registro de ids/nombres de temas
 │   │   ├── palette.ts            # paletas rápidas de color
 │   │   └── theme.ts              # aplica el tema (data-theme + variables inline)
-│   └── types/
-│       └── index.ts
+│   ├── types/
+│   │   └── index.ts
+│   └── utils/
+│       └── providers.ts          # helpers multi-proveedor, parseo de URL y rutas Markdown
 └── src-tauri/
     ├── Cargo.toml
     ├── Cargo.lock
@@ -53,7 +59,7 @@ PortDock/
     ├── tauri.conf.json
     ├── capabilities/
     │   └── default.json
-    ├── icons/
+    ├── icons/                  # portdock-icon.svg, app-icon.png (1024x1024), icon.ico, icon.icns, PNGs nativos
     └── src/
         ├── main.rs
         ├── lib.rs
@@ -64,7 +70,9 @@ PortDock/
         ├── downloader.rs
         └── providers/
             ├── mod.rs
-            └── github.rs
+            ├── github.rs
+            ├── gitea.rs
+            └── gitlab.rs
 ```
 
 ## 2. Arquitectura `ReleaseProvider` (`src-tauri/src/providers/`)
@@ -78,6 +86,7 @@ pub trait ReleaseProvider: Send + Sync {
 
     async fn fetch_releases(
         &self,
+        base_url: &str,
         owner: &str,
         repo: &str,
         etag: Option<&str>,
@@ -86,6 +95,7 @@ pub trait ReleaseProvider: Send + Sync {
 
     async fn fetch_readme(
         &self,
+        base_url: &str,
         owner: &str,
         repo: &str,
         etag: Option<&str>,
@@ -94,14 +104,23 @@ pub trait ReleaseProvider: Send + Sync {
 }
 ```
 
-### Implementación actual
+### Implementaciones actuales
 
 - `GitHubProvider` (`src-tauri/src/providers/github.rs`):
   - Endpoint releases: `GET /repos/{owner}/{repo}/releases`
   - Endpoint readme: `GET /repos/{owner}/{repo}/readme` (`Accept: application/vnd.github+json`), decodificando `base64` y conservando `html_url`, `download_url`, `path` y `ETag`.
   - Cabeceras `ETag` / `If-None-Match` para evitar consumir rate limit en respuestas `304 Not Modified` (tanto en releases como en README).
-  - Soporte opcional de `Authorization: Bearer <PAT>`.
+  - Soporte opcional de `Authorization: Bearer <PAT>` (solo se envía a `GitHub`, nunca a hosts externos).
   - Detección de `401 Unauthorized`, `403` con `x-ratelimit-remaining: 0` (incluye `x-ratelimit-reset`) y `404 Not Found`.
+- `GiteaProvider` (`src-tauri/src/providers/gitea.rs`):
+  - Compatible con **Codeberg** (`https://codeberg.org`) y cualquier servidor **Gitea / Forgejo** mediante `base_url`.
+  - Endpoint releases: `GET {base_url}/api/v1/repos/{owner}/{repo}/releases` (con `ETag`/`If-None-Match` y mapeo de `assets` a `AssetInfo`).
+  - Endpoint readme: `GET {base_url}/api/v1/repos/{owner}/{repo}/contents/README.md` con fallback case-insensitive listando `/contents`, resolviendo imágenes relativas contra `{base_url}/{owner}/{repo}/raw/branch/{default_branch}/...`.
+- `GitLabProvider` (`src-tauri/src/providers/gitlab.rs`):
+  - Compatible con **GitLab.com** y cualquier instancia **GitLab self-hosted** mediante `base_url`.
+  - Endpoint releases: `GET {base_url}/api/v4/projects/{owner%2Frepo}/releases` mapeando `assets.links` (priorizando `direct_asset_url`) y fallback a `assets.sources` cuando no hay links.
+  - Endpoint readme: consulta metadatos del proyecto (`default_branch`, `readme_url`) y descarga el README vía `/api/v4/projects/{owner%2Frepo}/repository/files/{path}?ref={branch}`, resolviendo imágenes relativas contra `{base_url}/{owner}/{repo}/-/raw/{branch}/...`.
+- **Parseador de URLs (`parse_repo_input`)**: extrae automáticamente `provider`, `base_url`, `owner` y `repo` (incluyendo subgrupos en GitLab), detectando `github.com` → GitHub, `codeberg.org` → Gitea/Forgejo, `gitlab.com` → GitLab y otros dominios → Gitea/Forgejo por defecto (permitiendo cambiar manualmente a GitLab).
 
 ## 3. Descargas, descompresión automática y backups (Fase 2)
 
@@ -138,7 +157,8 @@ pub trait ReleaseProvider: Send + Sync {
 | Comando | Parámetros | Retorno | Descripción |
 | --- | --- | --- | --- |
 | `list_repositories` | — | `Vec<TrackedRepo>` | Lista los repositorios guardados localmente. |
-| `add_repository` | `input: String`, `alias?: String`, `provider?: String` | `TrackedRepo` | Parsea `owner/repo` o URL completa, valida el proveedor y persiste el repo. |
+| `add_repository` | `input: String`, `alias?: String`, `provider?: String`, `baseUrl?: String` | `TrackedRepo` | Parsea `owner/repo` o URL completa, detecta/valida proveedor y `baseUrl`, y persiste el repo. |
+| `update_repository` | `id: String`, `input: String`, `alias?: String`, `provider?: String`, `baseUrl?: String` | `TrackedRepo` | Edita alias, proveedor, `baseUrl` o `owner/repo`; limpia caché si cambian las coordenadas. |
 | `remove_repository` | `id: String` | `()` | Elimina un repositorio de la lista local. |
 | `check_repo_updates` | `id: String` | `CheckUpdateResponse` | Consulta releases usando `ETag`/`If-None-Match` y actualiza caché local. |
 | `check_all_updates` | — | `Vec<CheckAllItem>` | Consulta actualizaciones para todos los repositorios registrados. |
@@ -175,6 +195,7 @@ pub trait ReleaseProvider: Send + Sync {
         "id": "uuid",
         "alias": "Port 1",
         "provider": "github",
+        "baseUrl": "https://github.com",
         "owner": "owner",
         "repo": "repo",
         "etag": "W/\"...\"",
@@ -273,20 +294,20 @@ npm run tauri build
 ```
 
 (En PowerShell con ExecutionPolicy restringida: `npm.cmd run tauri build`; requiere `vcvars64.bat` de Visual Studio BuildTools para `cl.exe`/`link.exe`.) Los instaladores quedan en `src-tauri/target/release/bundle/`.
-## 11. Verificación Fase 5
+## 11. Verificación Fase 6
 
 - `cargo fmt -- --check`: ✅ OK
 - `cargo clippy --all-targets -- -D warnings`: ✅ OK
 - `cargo check`: ✅ OK
-- `cargo test`: ✅ 20 passed, 0 failed (incluye nuevos tests de compatibilidad para `autoExtractZip`, `themeOnboardingCompleted`, `downloadSetupCompleted` y `customInstallDir`)
+- `cargo test`: ✅ 32 passed, 0 failed (incluye tests de parseo de URLs multi-host, `GiteaProvider`, `GitLabProvider`, `percent_encode_path_segment` y compatibilidad hacia atrás de `baseUrl`)
+- **Identidad visual PortDock:** reemplazado el ícono legado "V" por el nuevo SVG vectorial `src-tauri/icons/portdock-icon.svg` (`P` + flecha de descarga sobre fondo redondeado `#0B0A16` con gradiente unificado `#FF2E93 → #FF8C42 → #00E5FF`), renderizado a `app-icon.png` (`1024x1024`) y regenerados todos los íconos nativos de Tauri (`icon.ico`, `icon.icns`, PNGs, Appx, iOS, Android) con `npx.cmd tauri icon`. Integrado también en `public/favicon.svg`, `index.html`, `Sidebar.tsx` y la pantalla de bienvenida de `App.tsx`.
 - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK
-- `npm.cmd run tauri dev`: ✅ compila y arranca `portdock.exe` sin errores ni panics en el log. La comprobación visual (onboarding de tema, diálogo de primera descarga, bandeja, instancia única) debe hacerse manualmente en el escritorio.
+- `npm.cmd run tauri dev`: ✅ compila y arranca `portdock.exe` sin errores ni panics en el log. La comprobación visual final (ícono nítido en ventana, barra de tareas, System Tray e interfaz; además de agregar/editar repos de GitHub, Codeberg/Gitea y GitLab) debe hacerse manualmente en el escritorio.
 
 > **Nota de entorno Windows:** Visual Studio 18 BuildTools (`vcvars64.bat`) se usa para proveer `cl.exe`/`link.exe` al compilar crates nativos (`ring`, `zip`, `rfd`, `tray-icon`) y PowerShell usa `npm.cmd`/`npx.cmd` debido a la ExecutionPolicy local.
 
 ## 12. Pendientes — Próximas fases
 
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
-- Nuevos proveedores implementando `ReleaseProvider`: `GitLabProvider` y `GiteaProvider` (Codeberg).
-- Edición de alias desde la UI.
+- Tokens opcionales por proveedor/host (hoy el PAT en Ajustes aplica solo a GitHub).
 - Selector de imagen de fondo desde Ajustes (hoy se configura en `theme.css`).

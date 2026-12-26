@@ -5,8 +5,8 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 
 use super::{
-    AssetInfo, FetchReadmeResult, FetchReleasesResult, ProviderError, ProviderKind, ReadmeInfo,
-    ReleaseInfo, ReleaseProvider,
+    decode_base64, AssetInfo, FetchReadmeResult, FetchReleasesResult, ProviderError, ProviderKind,
+    ReadmeInfo, ReleaseInfo, ReleaseProvider,
 };
 
 const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
@@ -100,6 +100,7 @@ impl ReleaseProvider for GitHubProvider {
 
     async fn fetch_releases(
         &self,
+        _base_url: &str,
         owner: &str,
         repo: &str,
         etag: Option<&str>,
@@ -150,6 +151,7 @@ impl ReleaseProvider for GitHubProvider {
 
     async fn fetch_readme(
         &self,
+        _base_url: &str,
         owner: &str,
         repo: &str,
         etag: Option<&str>,
@@ -214,51 +216,6 @@ impl ReleaseProvider for GitHubProvider {
             fetched_at: Some(Utc::now().to_rfc3339()),
         }))
     }
-}
-
-/// Decodes standard Base64 ignoring ASCII whitespace (as returned by GitHub's README API).
-fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
-    fn val(b: u8) -> Option<u8> {
-        match b {
-            b'A'..=b'Z' => Some(b - b'A'),
-            b'a'..=b'z' => Some(b - b'a' + 26),
-            b'0'..=b'9' => Some(b - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    }
-
-    let cleaned: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-
-    if cleaned.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    if !cleaned.len().is_multiple_of(4) {
-        return Err("longitud base64 inválida".to_string());
-    }
-
-    let mut out = Vec::with_capacity((cleaned.len() / 4) * 3);
-    for chunk in cleaned.as_chunks::<4>().0 {
-        let a = val(chunk[0]).ok_or_else(|| "carácter base64 inválido".to_string())?;
-        let b = val(chunk[1]).ok_or_else(|| "carácter base64 inválido".to_string())?;
-        out.push((a << 2) | (b >> 4));
-
-        if chunk[2] != b'=' {
-            let c = val(chunk[2]).ok_or_else(|| "carácter base64 inválido".to_string())?;
-            out.push((b << 4) | (c >> 2));
-
-            if chunk[3] != b'=' {
-                let d = val(chunk[3]).ok_or_else(|| "carácter base64 inválido".to_string())?;
-                out.push((c << 6) | d);
-            }
-        } else if chunk[3] != b'=' {
-            return Err("padding base64 inválido".to_string());
-        }
-    }
-
-    Ok(out)
 }
 
 #[derive(Debug, Deserialize)]
@@ -328,29 +285,5 @@ impl From<GitHubRelease> for ReleaseInfo {
             draft: release.draft,
             assets: release.assets.into_iter().map(AssetInfo::from).collect(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn decodes_base64_with_newlines_and_padding() {
-        let encoded = "IyBQb3J0RG9jawo=\n";
-        let decoded = String::from_utf8(decode_base64(encoded).unwrap()).unwrap();
-        assert_eq!(decoded, "# PortDock\n");
-    }
-
-    #[test]
-    fn decodes_base64_empty_input() {
-        assert_eq!(decode_base64("  \n ").unwrap(), Vec::<u8>::new());
-    }
-
-    #[test]
-    fn rejects_invalid_base64() {
-        assert!(decode_base64("abc").is_err());
-        assert!(decode_base64("ab=c").is_err());
-        assert!(decode_base64("ab$d").is_err());
     }
 }

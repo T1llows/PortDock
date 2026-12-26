@@ -1,4 +1,4 @@
-export type ProviderKind = "github";
+export type ProviderKind = "github" | "gitea" | "gitlab";
 
 export interface AssetInfo {
   id: string;
@@ -34,6 +34,7 @@ export interface TrackedRepo {
   id: string;
   alias: string;
   provider: ProviderKind;
+  baseUrl: string;
   owner: string;
   repo: string;
   etag: string | null;

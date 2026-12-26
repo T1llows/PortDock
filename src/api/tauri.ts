@@ -23,11 +23,29 @@ export const api = {
     input: string,
     alias?: string,
     provider?: string,
+    baseUrl?: string,
   ): Promise<TrackedRepo> {
     return invoke<TrackedRepo>("add_repository", {
       input,
       alias: alias?.trim() || null,
       provider: provider || null,
+      baseUrl: baseUrl?.trim() || null,
+    });
+  },
+
+  updateRepository(
+    id: string,
+    input: string,
+    alias?: string,
+    provider?: string,
+    baseUrl?: string,
+  ): Promise<TrackedRepo> {
+    return invoke<TrackedRepo>("update_repository", {
+      id,
+      input,
+      alias: alias?.trim() || null,
+      provider: provider || null,
+      baseUrl: baseUrl?.trim() || null,
     });
   },
 

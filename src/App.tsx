@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api/tauri";
+import portdockLogo from "./assets/portdock-icon.svg";
 import { useAppPause } from "./hooks/useAppPause";
 import { useToasts } from "./hooks/useToasts";
 import { applyAppearance, normalizeAppearance } from "./theme/theme";
@@ -56,6 +57,7 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [showSettings, setShowSettings] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingRepo, setEditingRepo] = useState<TrackedRepo | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
     githubToken: null,
     baseInstallDir: null,
@@ -229,14 +231,56 @@ export function App() {
 
   const selectedRepo = repositories.find((r) => r.id === selectedId) ?? null;
 
-  async function handleAddRepo(input: string, alias: string, provider: string) {
-    const created = await api.addRepository(input, alias, provider);
+  async function handleAddRepo(payload: {
+    input: string;
+    alias: string;
+    provider: string;
+    baseUrl: string;
+  }) {
+    const created = await api.addRepository(
+      payload.input,
+      payload.alias,
+      payload.provider,
+      payload.baseUrl,
+    );
     setRepositories((prev) => [...prev, created]);
     setSelectedId(created.id);
     setShowSettings(false);
     setGlobalError(null);
 
     await handleCheckUpdates(created.id);
+  }
+
+  async function handleEditRepo(
+    repo: TrackedRepo,
+    payload: {
+      input: string;
+      alias: string;
+      provider: string;
+      baseUrl: string;
+    },
+  ) {
+    const updated = await api.updateRepository(
+      repo.id,
+      payload.input,
+      payload.alias,
+      payload.provider,
+      payload.baseUrl,
+    );
+    const coordinatesChanged =
+      updated.provider !== repo.provider ||
+      updated.baseUrl.toLowerCase() !== repo.baseUrl.toLowerCase() ||
+      updated.owner.toLowerCase() !== repo.owner.toLowerCase() ||
+      updated.repo.toLowerCase() !== repo.repo.toLowerCase();
+
+    setRepositories((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r)),
+    );
+    setGlobalError(null);
+
+    if (coordinatesChanged) {
+      await handleCheckUpdates(updated.id);
+    }
   }
 
   async function handleRemoveRepo(id: string) {
@@ -647,6 +691,7 @@ export function App() {
             errorMessage={errorByRepo[selectedRepo.id] ?? null}
             activeDownload={activeDownloads[selectedRepo.id] ?? null}
             onCheckUpdates={(id) => void handleCheckUpdates(id)}
+            onEditRepo={(repo) => setEditingRepo(repo)}
             onRemoveRepo={(id) => void handleRemoveRepo(id)}
             onSetInstalledVersion={(id, ver) =>
               void handleSetInstalledVersion(id, ver)
@@ -666,6 +711,13 @@ export function App() {
           />
         ) : (
           <section className="welcome-panel anim-rise">
+            <img
+              src={portdockLogo}
+              alt="PortDock"
+              className="welcome-logo"
+              width={72}
+              height={72}
+            />
             <h1>Bienvenido a PortDock</h1>
             <p>
               Monitorea y gestiona releases de tus proyectos y ports desde una
@@ -685,7 +737,15 @@ export function App() {
       {showAddModal && (
         <AddRepoModal
           onClose={() => setShowAddModal(false)}
-          onAdd={handleAddRepo}
+          onSubmit={handleAddRepo}
+        />
+      )}
+
+      {editingRepo && (
+        <AddRepoModal
+          initialRepo={editingRepo}
+          onClose={() => setEditingRepo(null)}
+          onSubmit={(payload) => handleEditRepo(editingRepo, payload)}
         />
       )}
 

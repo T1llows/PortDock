@@ -65,60 +65,7 @@ function resolveUrl(
   return trimmed;
 }
 
-/**
- * Extracts the directory base URL from a full file URL.
- * Example: "https://raw.githubusercontent.com/o/r/main/README.md" -> "https://raw.githubusercontent.com/o/r/main/"
- */
-export function getDirectoryUrl(fileUrl: string | null | undefined): string | undefined {
-  if (!fileUrl) return undefined;
-  const lastSlash = fileUrl.lastIndexOf("/");
-  if (lastSlash === -1) return undefined;
-  return fileUrl.slice(0, lastSlash + 1);
-}
-
-/**
- * Extracts the raw GitHub root URL (up to the branch segment) from a raw download_url.
- * Example: "https://raw.githubusercontent.com/o/r/main/docs/README.md" -> "https://raw.githubusercontent.com/o/r/main/"
- */
-export function getRawRepoRootUrl(
-  downloadUrl: string | null | undefined,
-  owner: string,
-  repo: string,
-): string {
-  if (downloadUrl) {
-    const prefix = `https://raw.githubusercontent.com/${owner}/${repo}/`;
-    if (downloadUrl.toLowerCase().startsWith(prefix.toLowerCase())) {
-      const rest = downloadUrl.slice(prefix.length);
-      const branch = rest.split("/")[0];
-      if (branch) {
-        return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/`;
-      }
-    }
-  }
-  return `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/`;
-}
-
-/**
- * Extracts the HTML GitHub root URL (up to the branch segment) from a README html_url.
- * Example: "https://github.com/o/r/blob/main/docs/README.md" -> "https://github.com/o/r/blob/main/"
- */
-export function getHtmlRepoRootUrl(
-  htmlUrl: string | null | undefined,
-  owner: string,
-  repo: string,
-): string {
-  if (htmlUrl) {
-    const prefix = `https://github.com/${owner}/${repo}/blob/`;
-    if (htmlUrl.toLowerCase().startsWith(prefix.toLowerCase())) {
-      const rest = htmlUrl.slice(prefix.length);
-      const branch = rest.split("/")[0];
-      if (branch) {
-        return `https://github.com/${owner}/${repo}/blob/${branch}/`;
-      }
-    }
-  }
-  return `https://github.com/${owner}/${repo}/blob/HEAD/`;
-}
+export { getDirectoryUrl } from "../utils/providers";
 
 export function MarkdownViewer({
   content,

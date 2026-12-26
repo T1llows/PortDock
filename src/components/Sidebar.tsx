@@ -1,6 +1,8 @@
 import type { CSSProperties } from "react";
 import { Plus, RefreshCw, Search, Settings } from "lucide-react";
+import portdockLogo from "../assets/portdock-icon.svg";
 import type { TrackedRepo } from "../types";
+import { getProviderDisplayInfo } from "../utils/providers";
 
 interface SidebarProps {
   repositories: TrackedRepo[];
@@ -33,7 +35,8 @@ export function Sidebar({
     return (
       repo.alias.toLowerCase().includes(normalizedQuery) ||
       `${repo.owner}/${repo.repo}`.toLowerCase().includes(normalizedQuery) ||
-      repo.provider.toLowerCase().includes(normalizedQuery)
+      repo.provider.toLowerCase().includes(normalizedQuery) ||
+      repo.baseUrl.toLowerCase().includes(normalizedQuery)
     );
   });
 
@@ -43,8 +46,17 @@ export function Sidebar({
     <aside className="sidebar">
       <div className="sidebar-header">
         <div className="brand">
-          <span className="brand-title">PortDock</span>
-          <span className="brand-subtitle">Release Monitor</span>
+          <img
+            src={portdockLogo}
+            alt="PortDock"
+            className="brand-logo"
+            width={34}
+            height={34}
+          />
+          <div className="brand-text">
+            <span className="brand-title">PortDock</span>
+            <span className="brand-subtitle">Release Monitor</span>
+          </div>
         </div>
         {pendingCount > 0 && (
           <span
@@ -100,6 +112,7 @@ export function Sidebar({
         ) : (
           filtered.map((repo, index) => {
             const isSelected = !showSettings && repo.id === selectedId;
+            const providerInfo = getProviderDisplayInfo(repo);
             return (
               <button
                 key={repo.id}
@@ -121,6 +134,9 @@ export function Sidebar({
                 </div>
                 <span className="repo-slug">
                   {repo.owner}/{repo.repo}
+                </span>
+                <span className="repo-provider-meta" title={repo.baseUrl}>
+                  {providerInfo.fullLabel}
                 </span>
                 <div className="repo-meta">
                   <span className="version-tag">

@@ -13,8 +13,8 @@ use crate::downloader::{
     resolve_repo_install_dir, DownloadRequest, DownloadResult, InstallStrategy,
 };
 use crate::providers::{
-    parse_repo_input, FetchReadmeResult, FetchReleasesResult, ProviderRegistry, ReadmeInfo,
-    ReleaseInfo,
+    parse_repo_input, FetchReadmeResult, FetchReleasesResult, ProviderKind, ProviderRegistry,
+    ReadmeInfo, ReleaseInfo,
 };
 use crate::storage::{
     clamp_check_interval, compute_has_update, AppSettings, AppStore, AppearanceSettings, Storage,
@@ -86,20 +86,21 @@ pub fn add_repository(
     input: String,
     alias: Option<String>,
     provider: Option<String>,
+    base_url: Option<String>,
 ) -> Result<TrackedRepo, String> {
-    let (provider_kind, repo_ref) =
-        parse_repo_input(&input, provider.as_deref()).map_err(|e| e.to_string())?;
+    let parsed = parse_repo_input(&input, provider.as_deref(), base_url.as_deref())
+        .map_err(|e| e.to_string())?;
 
     // Ensure the provider is registered before persisting.
     state
         .providers
-        .get(&provider_kind)
+        .get(&parsed.provider)
         .map_err(|e| e.to_string())?;
 
     let display_alias = alias
         .map(|a| a.trim().to_string())
         .filter(|a| !a.is_empty())
-        .unwrap_or_else(|| repo_ref.repo.clone());
+        .unwrap_or_else(|| parsed.repo.clone());
 
     let mut store = state
         .store
@@ -107,24 +108,26 @@ pub fn add_repository(
         .map_err(|_| "Estado interno bloqueado".to_string())?;
 
     let already_exists = store.repositories.iter().any(|r| {
-        r.provider == provider_kind
-            && r.owner.eq_ignore_ascii_case(&repo_ref.owner)
-            && r.repo.eq_ignore_ascii_case(&repo_ref.repo)
+        r.provider == parsed.provider
+            && r.base_url.eq_ignore_ascii_case(&parsed.base_url)
+            && r.owner.eq_ignore_ascii_case(&parsed.owner)
+            && r.repo.eq_ignore_ascii_case(&parsed.repo)
     });
 
     if already_exists {
         return Err(format!(
-            "El repositorio '{}/{}' ya está en la lista",
-            repo_ref.owner, repo_ref.repo
+            "El repositorio '{}/{}' ({}) ya está en la lista",
+            parsed.owner, parsed.repo, parsed.base_url
         ));
     }
 
     let tracked = TrackedRepo {
         id: Uuid::new_v4().to_string(),
         alias: display_alias,
-        provider: provider_kind,
-        owner: repo_ref.owner,
-        repo: repo_ref.repo,
+        provider: parsed.provider,
+        base_url: parsed.base_url,
+        owner: parsed.owner,
+        repo: parsed.repo,
         etag: None,
         installed_version: None,
         latest_version: None,
@@ -144,6 +147,83 @@ pub fn add_repository(
     state.storage.save(&store)?;
 
     Ok(tracked)
+}
+
+#[tauri::command]
+pub fn update_repository(
+    state: State<'_, AppState>,
+    id: String,
+    input: String,
+    alias: Option<String>,
+    provider: Option<String>,
+    base_url: Option<String>,
+) -> Result<TrackedRepo, String> {
+    let parsed = parse_repo_input(&input, provider.as_deref(), base_url.as_deref())
+        .map_err(|e| e.to_string())?;
+
+    state
+        .providers
+        .get(&parsed.provider)
+        .map_err(|e| e.to_string())?;
+
+    let display_alias = alias
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty())
+        .unwrap_or_else(|| parsed.repo.clone());
+
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+    let duplicate = store.repositories.iter().any(|r| {
+        r.id != id
+            && r.provider == parsed.provider
+            && r.base_url.eq_ignore_ascii_case(&parsed.base_url)
+            && r.owner.eq_ignore_ascii_case(&parsed.owner)
+            && r.repo.eq_ignore_ascii_case(&parsed.repo)
+    });
+
+    if duplicate {
+        return Err(format!(
+            "Ya existe otro repositorio '{}/{}' ({}) en la lista",
+            parsed.owner, parsed.repo, parsed.base_url
+        ));
+    }
+
+    let target = store
+        .repositories
+        .iter_mut()
+        .find(|r| r.id == id)
+        .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+    let coordinates_changed = target.provider != parsed.provider
+        || !target.base_url.eq_ignore_ascii_case(&parsed.base_url)
+        || !target.owner.eq_ignore_ascii_case(&parsed.owner)
+        || !target.repo.eq_ignore_ascii_case(&parsed.repo);
+
+    target.alias = display_alias;
+    target.provider = parsed.provider;
+    target.base_url = parsed.base_url;
+    target.owner = parsed.owner;
+    target.repo = parsed.repo;
+
+    if coordinates_changed {
+        target.etag = None;
+        target.latest_version = None;
+        target.has_update = false;
+        target.last_checked_at = None;
+        target.cached_releases = Vec::new();
+        target.cached_readme = None;
+        target.readme_etag = None;
+        target.readme_missing = false;
+        target.readme_fetched_at = None;
+    }
+
+    let updated = target.clone();
+    state.storage.save(&store)?;
+
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -167,7 +247,7 @@ pub(crate) async fn check_single_repo(
     state: &AppState,
     id: &str,
 ) -> Result<CheckUpdateResponse, String> {
-    let (provider_kind, owner, repo_name, etag, token) = {
+    let (provider_kind, base_url, owner, repo_name, etag, token) = {
         let store = state
             .store
             .lock()
@@ -179,12 +259,19 @@ pub(crate) async fn check_single_repo(
             .find(|r| r.id == id)
             .ok_or_else(|| "Repositorio no encontrado".to_string())?;
 
+        let token = if target.provider == ProviderKind::GitHub {
+            store.settings.github_token.clone()
+        } else {
+            None
+        };
+
         (
             target.provider.clone(),
+            target.base_url.clone(),
             target.owner.clone(),
             target.repo.clone(),
             target.etag.clone(),
-            store.settings.github_token.clone(),
+            token,
         )
     };
 
@@ -194,7 +281,13 @@ pub(crate) async fn check_single_repo(
         .map_err(|e| e.to_string())?;
 
     let result = provider
-        .fetch_releases(&owner, &repo_name, etag.as_deref(), token.as_deref())
+        .fetch_releases(
+            &base_url,
+            &owner,
+            &repo_name,
+            etag.as_deref(),
+            token.as_deref(),
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -312,7 +405,7 @@ pub async fn fetch_repo_readme(
 ) -> Result<ReadmeResponse, String> {
     let force = force_refresh.unwrap_or(false);
 
-    let (provider_kind, owner, repo_name, readme_etag, token, cached_response) = {
+    let (provider_kind, base_url, owner, repo_name, readme_etag, token, cached_response) = {
         let store = state
             .store
             .lock()
@@ -335,12 +428,19 @@ pub async fn fetch_repo_readme(
             None
         };
 
+        let token = if target.provider == ProviderKind::GitHub {
+            store.settings.github_token.clone()
+        } else {
+            None
+        };
+
         (
             target.provider.clone(),
+            target.base_url.clone(),
             target.owner.clone(),
             target.repo.clone(),
             target.readme_etag.clone(),
-            store.settings.github_token.clone(),
+            token,
             cached,
         )
     };
@@ -355,7 +455,13 @@ pub async fn fetch_repo_readme(
         .map_err(|e| e.to_string())?;
 
     let result = provider
-        .fetch_readme(&owner, &repo_name, readme_etag.as_deref(), token.as_deref())
+        .fetch_readme(
+            &base_url,
+            &owner,
+            &repo_name,
+            readme_etag.as_deref(),
+            token.as_deref(),
+        )
         .await
         .map_err(|e| e.to_string())?;
 

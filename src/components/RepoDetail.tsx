@@ -11,6 +11,7 @@ import {
   History,
   Loader2,
   Package,
+  Pencil,
   Play,
   RefreshCw,
   SlidersHorizontal,
@@ -27,9 +28,12 @@ import type {
 import {
   getDirectoryUrl,
   getHtmlRepoRootUrl,
+  getProviderDisplayInfo,
   getRawRepoRootUrl,
-  MarkdownViewer,
-} from "./MarkdownViewer";
+  getReleaseMarkdownUrls,
+  getRepoWebUrl,
+} from "../utils/providers";
+import { MarkdownViewer } from "./MarkdownViewer";
 
 type DetailTab = "release" | "readme" | "history";
 
@@ -40,6 +44,7 @@ interface RepoDetailProps {
   errorMessage: string | null;
   activeDownload: DownloadProgressEvent | null;
   onCheckUpdates: (id: string) => void;
+  onEditRepo: (repo: TrackedRepo) => void;
   onRemoveRepo: (id: string) => void;
   onSetInstalledVersion: (id: string, version: string | null) => void;
   onDownloadAsset: (
@@ -129,6 +134,7 @@ export function RepoDetail({
   errorMessage,
   activeDownload,
   onCheckUpdates,
+  onEditRepo,
   onRemoveRepo,
   onSetInstalledVersion,
   onDownloadAsset,
@@ -245,20 +251,17 @@ export function RepoDetail({
       normalizeVersion(activeRelease.tagName);
 
   const readme = repo.cachedReadme;
-  const readmeRawRoot = getRawRepoRootUrl(
-    readme?.downloadUrl,
-    repo.owner,
-    repo.repo,
-  );
+  const providerInfo = getProviderDisplayInfo(repo);
+  const repoWebUrl = getRepoWebUrl(repo);
+  const readmeRawRoot = getRawRepoRootUrl(repo, readme?.downloadUrl);
   const readmeRawBase =
     getDirectoryUrl(readme?.downloadUrl) ?? readmeRawRoot;
-  const readmeHtmlRoot = getHtmlRepoRootUrl(
-    readme?.htmlUrl,
-    repo.owner,
-    repo.repo,
-  );
+  const readmeHtmlRoot = getHtmlRepoRootUrl(repo, readme?.htmlUrl);
   const readmeHtmlBase =
     getDirectoryUrl(readme?.htmlUrl) ?? readmeHtmlRoot;
+  const releaseMarkdownUrls = activeRelease
+    ? getReleaseMarkdownUrls(repo, activeRelease.tagName)
+    : null;
 
   return (
     <section className="detail-panel anim-switch-port">
@@ -266,7 +269,9 @@ export function RepoDetail({
         <div>
           <div className="detail-title-row">
             <h1>{repo.alias}</h1>
-            <span className="badge badge-provider">{repo.provider}</span>
+            <span className="badge badge-provider" title={repo.baseUrl}>
+              {providerInfo.fullLabel}
+            </span>
             {repo.hasUpdate && (
               <span className="badge badge-update">
                 Nueva actualización
@@ -279,6 +284,26 @@ export function RepoDetail({
         </div>
 
         <div className="detail-header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => handleOpenExternal(repoWebUrl)}
+            title={repoWebUrl}
+          >
+            <ExternalLink size={15} />
+            Abrir en web
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-icon"
+            onClick={() => onEditRepo(repo)}
+            title="Editar repositorio"
+            aria-label="Editar repositorio"
+          >
+            <Pencil size={15} />
+          </button>
+
           <button
             type="button"
             className="btn btn-secondary"
@@ -535,7 +560,7 @@ export function RepoDetail({
                     onClick={() => handleOpenExternal(activeRelease.htmlUrl)}
                   >
                     <ExternalLink size={14} />
-                    Ver en GitHub
+                    Ver en {providerInfo.label}
                   </button>
                 </div>
               </div>
@@ -586,10 +611,10 @@ export function RepoDetail({
                   <div className="markdown-surface">
                     <MarkdownViewer
                       content={activeRelease.body}
-                      rawBaseUrl={`https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/${activeRelease.tagName}/`}
-                      rawRootUrl={`https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/${activeRelease.tagName}/`}
-                      htmlBaseUrl={`https://github.com/${repo.owner}/${repo.repo}/blob/${activeRelease.tagName}/`}
-                      htmlRootUrl={`https://github.com/${repo.owner}/${repo.repo}/blob/${activeRelease.tagName}/`}
+                      rawBaseUrl={releaseMarkdownUrls?.rawBaseUrl}
+                      rawRootUrl={releaseMarkdownUrls?.rawBaseUrl}
+                      htmlBaseUrl={releaseMarkdownUrls?.htmlBaseUrl}
+                      htmlRootUrl={releaseMarkdownUrls?.htmlBaseUrl}
                     />
                   </div>
                 ) : (
@@ -624,7 +649,7 @@ export function RepoDetail({
                   onClick={() => handleOpenExternal(readme.htmlUrl)}
                 >
                   <ExternalLink size={14} />
-                  Abrir en GitHub
+                  Abrir en {providerInfo.label}
                 </button>
               )}
               <button
@@ -779,8 +804,8 @@ export function RepoDetail({
                           type="button"
                           className="btn btn-ghost btn-sm"
                           onClick={() => handleOpenExternal(release.htmlUrl)}
-                          title="Abrir release en GitHub"
-                          aria-label="Abrir release en GitHub"
+                          title={`Abrir release en ${providerInfo.label}`}
+                          aria-label={`Abrir release en ${providerInfo.label}`}
                         >
                           <ExternalLink size={14} />
                         </button>

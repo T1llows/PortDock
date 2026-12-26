@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="PortDock logo">
+  <defs>
+    <!-- Unified brand gradient across the entire monogram: magenta -> orange -> cyan -->
+    <linearGradient id="pd-grad" gradientUnits="userSpaceOnUse" x1="250" y1="190" x2="775" y2="840">
+      <stop offset="0%" stop-color="#FF2E93" />
+      <stop offset="48%" stop-color="#FF8C42" />
+      <stop offset="100%" stop-color="#00E5FF" />
+    </linearGradient>
+
+    <!-- Subtle inner border glow -->
+    <linearGradient id="pd-border" gradientUnits="userSpaceOnUse" x1="60" y1="60" x2="964" y2="964">
+      <stop offset="0%" stop-color="#FF2E93" stop-opacity="0.80" />
+      <stop offset="50%" stop-color="#FF8C42" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0.80" />
+    </linearGradient>
+
+    <!-- Ambient background glows -->
+    <radialGradient id="pd-glow-top" cx="24%" cy="18%" r="58%">
+      <stop offset="0%" stop-color="#FF2E93" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#0B0A16" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="pd-glow-bot" cx="80%" cy="84%" r="56%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#0B0A16" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Soft drop glow for the monogram -->
+    <filter id="pd-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="18" flood-color="#FF2E93" flood-opacity="0.26" />
+    </filter>
+  </defs>
+
+  <!-- Rounded dark background squircle -->
+  <rect x="32" y="32" width="960" height="960" rx="224" ry="224" fill="#0B0A16" />
+  <rect x="32" y="32" width="960" height="960" rx="224" ry="224" fill="url(#pd-glow-top)" />
+  <rect x="32" y="32" width="960" height="960" rx="224" ry="224" fill="url(#pd-glow-bot)" />
+
+  <!-- Subtle gradient frame inside the squircle -->
+  <rect x="40" y="40" width="944" height="944" rx="216" ry="216" fill="none" stroke="url(#pd-border)" stroke-width="14" />
+
+  <!-- Unified geometric "P" monogram + integrated dock/download arrow & dock bar -->
+  <g filter="url(#pd-shadow)">
+    <!-- Bold "P" with rounded corners for crisp legibility at 16px and 32px -->
+    <path
+      d="M 272 746
+         L 272 252
+         C 272 222 296 198 326 198
+         L 562 198
+         C 690 198 776 276 776 392
+         C 776 508 690 586 562 586
+         L 408 586
+         L 408 746
+         C 408 762 396 774 380 774
+         L 300 774
+         C 284 774 272 762 272 746
+         Z
+         M 408 322
+         L 408 462
+         L 548 462
+         C 604 462 638 434 638 392
+         C 638 350 604 322 548 322
+         Z"
+      fill="url(#pd-grad)"
+      fill-rule="evenodd"
+    />
+
+    <!-- Download arrow neatly anchored in the lower-right dock space -->
+    <path
+      d="M 606 614
+         C 606 604 614 596 624 596
+         L 668 596
+         C 678 596 686 604 686 614
+         L 686 704
+         L 726 664
+         C 734 656 746 656 754 664
+         L 764 674
+         C 772 682 772 694 764 702
+         L 660 806
+         C 652 814 640 814 632 806
+         L 528 702
+         C 520 694 520 682 528 674
+         L 538 664
+         C 546 656 558 656 566 664
+         L 606 704
+         Z"
+      fill="url(#pd-grad)"
+    />
+
+    <!-- Minimal dock pill under the "P" stem aligned with the arrow base -->
+    <rect x="272" y="802" width="228" height="40" rx="20" ry="20" fill="url(#pd-grad)" />
+  </g>
+</svg>
