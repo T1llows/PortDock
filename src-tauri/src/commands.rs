@@ -908,6 +908,48 @@ pub fn cancel_download(state: State<'_, AppState>, download_id: String) -> Resul
     Ok(())
 }
 
+fn open_path_in_os_explorer(folder_to_open: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    Command::new("explorer")
+        .arg(folder_to_open)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+
+    #[cfg(target_os = "macos")]
+    Command::new("open")
+        .arg(folder_to_open)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    Command::new("xdg-open")
+        .arg(folder_to_open)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_data_dir(state: State<'_, AppState>) -> Result<String, String> {
+    let data_dir = state.storage.data_dir().to_path_buf();
+    if !data_dir.exists() {
+        std::fs::create_dir_all(&data_dir)
+            .map_err(|e| format!("No se pudo crear la carpeta {}: {e}", data_dir.display()))?;
+    }
+    open_path_in_os_explorer(&data_dir)?;
+    Ok(data_dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn clear_virustotal_cache(state: State<'_, AppState>) -> Result<usize, String> {
+    let mut cache = state
+        .vt_cache
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    cache.clear()
+}
+
 #[tauri::command]
 pub fn open_repo_folder(
     app: AppHandle,
@@ -935,23 +977,7 @@ pub fn open_repo_folder(
         install_dir
     };
 
-    #[cfg(target_os = "windows")]
-    Command::new("explorer")
-        .arg(&folder_to_open)
-        .spawn()
-        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
-
-    #[cfg(target_os = "macos")]
-    Command::new("open")
-        .arg(&folder_to_open)
-        .spawn()
-        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    Command::new("xdg-open")
-        .arg(&folder_to_open)
-        .spawn()
-        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+    open_path_in_os_explorer(&folder_to_open)?;
 
     Ok(folder_to_open.to_string_lossy().to_string())
 }

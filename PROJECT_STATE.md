@@ -416,6 +416,10 @@ npm run tauri build
   - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **40 passed, 0 failed** (sin cambios en Rust en esta pasada de auditoría)
   - **Sin `git push`.**
 
+### Pulido de centrado en Ajustes
+
+- **`.settings-view` (`src/styles/app.css`):** añadido `width: 100%`, `margin: 0 auto` y ajustado `max-width: 980px` (igual que `.detail-panel`) para centrar horizontalmente el panel de Ajustes al maximizar la ventana.
+
 ## 16. Pendientes — Próximas fases
 
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.

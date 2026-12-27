@@ -196,6 +196,16 @@ impl VirusTotalCache {
         fs::rename(&tmp_path, &self.file_path)
             .map_err(|e| format!("No se pudo guardar {}: {e}", self.file_path.display()))
     }
+
+    pub fn clear(&mut self) -> Result<usize, String> {
+        let count = self.entries.len();
+        self.entries.clear();
+        if self.file_path.exists() {
+            fs::remove_file(&self.file_path)
+                .map_err(|e| format!("No se pudo eliminar {}: {e}", self.file_path.display()))?;
+        }
+        Ok(count)
+    }
 }
 
 fn sha256_cache_key(hash: &str) -> String {
@@ -688,6 +698,45 @@ mod tests {
 
         let expired = reloaded.get_at(url, Some(hash), now + VT_CACHE_TTL_SECS + 1);
         assert!(expired.is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_removes_memory_entries_and_disk_file() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("portdock_vt_clear_{nanos}"));
+        let mut cache = VirusTotalCache::load(&dir);
+
+        let url = "https://github.com/org/repo/releases/download/v1/app.zip";
+        let now = Utc::now().timestamp();
+        let clean = VirusTotalScanResult {
+            status: VirusTotalScanStatus::Clean,
+            scan_mode: VirusTotalScanMode::Url,
+            malicious: 0,
+            suspicious: 0,
+            harmless: 60,
+            undetected: 5,
+            total_engines: 65,
+            permalink: "https://www.virustotal.com/gui/url/test".to_string(),
+            cached: false,
+            last_analysis_date: Some(now),
+        };
+        cache.insert_at(url, None, &clean, now);
+        cache.save().expect("save cache");
+        assert!(cache.file_path.exists());
+
+        let cleared = cache.clear().expect("clear cache");
+        assert_eq!(cleared, 1);
+        assert!(cache.entries.is_empty());
+        assert!(!cache.file_path.exists());
+
+        // Clearing an already empty cache succeeds with 0.
+        let cleared_again = cache.clear().expect("clear empty cache");
+        assert_eq!(cleared_again, 0);
 
         let _ = fs::remove_dir_all(&dir);
     }

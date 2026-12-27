@@ -85,6 +85,8 @@ pub fn run() {
             commands::set_autostart,
             commands::run_background_check_now,
             commands::get_data_dir_path,
+            commands::open_data_dir,
+            commands::clear_virustotal_cache,
             commands::get_default_install_dir,
             commands::check_existing_installation,
             commands::download_and_install_asset,

@@ -421,6 +421,70 @@ export const en: TranslationSchema = {
     " is stored in the OS application data directory (never inside the Git repository).",
   "settings.resolvingPath": "Resolving path...",
 
+  // Settings redesign (categories, search, saved badge, about, cache)
+  "settings.cat.general": "General",
+  "settings.cat.appearance": "Appearance",
+  "settings.cat.background": "Background",
+  "settings.cat.security": "Security",
+  "settings.cat.about": "About",
+  "settings.navAria": "Settings categories",
+  "settings.searchPlaceholder": "Search settings...",
+  "settings.searchAria": "Search settings",
+  "settings.searchClearAria": "Clear search",
+  "settings.searchResultsOne": "1 matching setting",
+  "settings.searchResultsMany": "{count} matching settings",
+  "settings.searchEmpty": "No settings found for \"{query}\".",
+  "settings.searchClearBtn": "Clear search",
+  "settings.searchJumpHint": "Jump to category",
+  "settings.savedBadge": "Saved",
+  "settings.closeAria": "Close settings",
+  "settings.closeLabel": "Close",
+  "settings.saveBaseDir": "Save path",
+  "settings.onboardingTitle": "Welcome wizard",
+  "settings.onboardingDesc":
+    "Reopen the initial setup wizard to reconfigure PortDock's language and theme.",
+  "settings.onboardingReopenBtn": "Open wizard",
+  "settings.trayGroupTitle": "System tray",
+  "settings.updatesGroupTitle": "Automatic checks & notifications",
+  "settings.vtCacheTitle": "Local scan cache",
+  "settings.vtCacheDesc":
+    "Scan results are cached locally for 24 hours to preserve your free quota.",
+  "settings.vtClearCacheBtn": "Clear cache",
+  "settings.vtCacheClearedOne": "Cache cleared (1 entry removed)",
+  "settings.vtCacheClearedMany": "Cache cleared ({count} entries removed)",
+  "settings.vtCacheAlreadyEmpty": "Scan cache is already empty",
+  "settings.vtCacheClearError": "Could not clear VirusTotal cache",
+  "settings.aboutTitle": "PortDock",
+  "settings.aboutDescription":
+    "Open-source desktop release manager to monitor, download, extract, back up, and launch releases from GitHub, GitLab, Codeberg, and Gitea/Forgejo.",
+  "settings.aboutVersionLabel": "Version",
+  "settings.aboutOpenConfigDir": "Open folder",
+  "settings.aboutOpenConfigDirError": "Could not open configuration folder",
+  "settings.aboutPrivacyTitle": "Privacy policy",
+  "settings.aboutPrivacyDesc":
+    "No telemetry, no accounts, and no developer servers. Your credentials and repositories stay exclusively on this device.",
+  "settings.aboutPrivacyLink": "Read policy",
+  "settings.kw.language": "language idioma spanish english español locale",
+  "settings.kw.downloads":
+    "downloads descargas folder carpeta path ruta zip extract backup custom override",
+  "settings.kw.onboarding":
+    "welcome wizard onboarding setup asistente bienvenida language theme",
+  "settings.kw.appearance":
+    "appearance apariencia theme tema color colors preset carbon neon emerald slate accent",
+  "settings.kw.tray":
+    "tray bandeja background segundo plano close minimize autostart startup system",
+  "settings.kw.updates":
+    "updates actualizaciones interval intervalo etag 304 notifications notificaciones alerts",
+  "settings.kw.virustotal":
+    "virus virustotal security seguridad scan api key byok cache quota limit",
+  "settings.kw.pat":
+    "github token pat personal access token private rate limit 304 etag security seguridad",
+  "settings.kw.about": "about acerca portdock version info",
+  "settings.kw.dataDir":
+    "config data directory folder carpeta json local state portdock_state.json open",
+  "settings.kw.privacy":
+    "privacy privacidad telemetry telemetria policy politica",
+
   // Appearance panel
   "appearance.title": "Appearance",
   "appearance.desc":

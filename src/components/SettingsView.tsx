@@ -1,27 +1,57 @@
-import { useEffect, useState, type FormEvent } from "react";
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import {
+  ArrowRight,
+  Bell,
+  Check,
   ExternalLink,
   Eye,
   EyeOff,
   Folder,
   FolderOpen,
   Globe,
+  Info,
+  Palette,
   RotateCcw,
   Save,
+  Search,
   Shield,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
+import packageJson from "../../package.json";
+import portdockLogo from "../assets/portdock-icon.svg";
 import { api } from "../api/tauri";
-import { useI18n, type Language } from "../i18n";
+import { useI18n, type Language, type TranslationKey } from "../i18n";
 import { localizeBackendError } from "../i18n/errors";
 import type { AppearanceSettings, AppSettings, TrackedRepo } from "../types";
 import { AppearancePanel } from "./AppearancePanel";
+
+export type SettingsCategory =
+  | "general"
+  | "appearance"
+  | "background"
+  | "security"
+  | "about";
 
 interface SettingsViewProps {
   settings: AppSettings;
   repositories: TrackedRepo[];
   dataDirPath: string;
   defaultInstallDir: string;
+  initialCategory?: SettingsCategory;
+  onClose: () => void;
+  onReopenOnboarding: () => void;
   onSave: (settings: AppSettings) => Promise<void>;
   onLanguageChange: (language: Language) => void;
   onRepoUpdated: (repo: TrackedRepo) => void;
@@ -30,6 +60,30 @@ interface SettingsViewProps {
 }
 
 const INTERVAL_OPTIONS = [5, 15, 30, 60, 120, 360, 720, 1440];
+const PRIVACY_POLICY_URL =
+  "https://gist.github.com/T1llows/ce2b25ae37a3715a04090c77c7d8ca31";
+const VIRUSTOTAL_API_KEY_URL = "https://www.virustotal.com/gui/my-apikey";
+
+const CATEGORIES: Array<{
+  id: SettingsCategory;
+  labelKey: TranslationKey;
+  icon: typeof SlidersHorizontal;
+}> = [
+  { id: "general", labelKey: "settings.cat.general", icon: SlidersHorizontal },
+  { id: "appearance", labelKey: "settings.cat.appearance", icon: Palette },
+  { id: "background", labelKey: "settings.cat.background", icon: Bell },
+  { id: "security", labelKey: "settings.cat.security", icon: Shield },
+  { id: "about", labelKey: "settings.cat.about", icon: Info },
+];
+
+interface SearchEntry {
+  id: string;
+  category: SettingsCategory;
+  targetId: string;
+  title: string;
+  description: string;
+  keywords: string;
+}
 
 interface SwitchRowProps {
   title: string;
@@ -72,6 +126,9 @@ export function SettingsView({
   repositories,
   dataDirPath,
   defaultInstallDir,
+  initialCategory = "general",
+  onClose,
+  onReopenOnboarding,
   onSave,
   onLanguageChange,
   onRepoUpdated,
@@ -79,6 +136,12 @@ export function SettingsView({
   onNotify,
 }: SettingsViewProps) {
   const { language, t } = useI18n();
+  const [activeCategory, setActiveCategory] =
+    useState<SettingsCategory>(initialCategory);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
+
   const [token, setToken] = useState(settings.githubToken ?? "");
   const [vtApiKey, setVtApiKey] = useState(settings.virustotalApiKey ?? "");
   const [baseInstallDir, setBaseInstallDir] = useState(
@@ -86,23 +149,42 @@ export function SettingsView({
   );
   const [showToken, setShowToken] = useState(false);
   const [showVtKey, setShowVtKey] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [savingBaseDir, setSavingBaseDir] = useState(false);
+  const [savingPat, setSavingPat] = useState(false);
   const [vtSaving, setVtSaving] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [vtClearingCache, setVtClearingCache] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [autostart, setAutostart] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(false);
+  const [appVersion, setAppVersion] = useState(packageJson.version);
 
-  function formatInterval(minutes: number): string {
-    if (minutes < 60) return t("settings.intervalMinutes", { count: minutes });
-    if (minutes === 60) return t("settings.intervalHour");
-    if (minutes % 60 === 0 && minutes < 1440) {
-      return t("settings.intervalHours", { count: minutes / 60 });
-    }
-    if (minutes === 1440) return t("settings.intervalDay");
-    return t("settings.intervalMinutes", { count: minutes });
-  }
+  const [savedVisible, setSavedVisible] = useState(false);
+  const savedTimerRef = useRef<number | undefined>(undefined);
+  const highlightTimerRef = useRef<number | undefined>(undefined);
+  const appearanceBadgeTimerRef = useRef<number | undefined>(undefined);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const navListRef = useRef<HTMLDivElement | null>(null);
+
+  const showSavedBadge = useCallback(() => {
+    setSavedVisible(true);
+    window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedVisible(false);
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    setActiveCategory(initialCategory);
+  }, [initialCategory]);
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(savedTimerRef.current);
+      window.clearTimeout(highlightTimerRef.current);
+      window.clearTimeout(appearanceBadgeTimerRef.current);
+    };
+  }, []);
 
   // Only resync the form drafts when these specific fields change, so live
   // appearance updates never discard unsaved edits.
@@ -122,10 +204,241 @@ export function SettingsView({
       .catch(() => setAutostart(false));
   }, []);
 
+  useEffect(() => {
+    getVersion()
+      .then((ver) => {
+        if (ver) setAppVersion(ver);
+      })
+      .catch(() => {
+        // Keep package.json version fallback when running outside Tauri runtime.
+      });
+  }, []);
+
+  // Scroll & briefly highlight a card after jumping from search results.
+  useEffect(() => {
+    if (!pendingScrollId || searchQuery.trim()) return;
+    const targetId = pendingScrollId;
+    setPendingScrollId(null);
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById(targetId);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        setHighlightedId(targetId);
+        window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = window.setTimeout(() => {
+          setHighlightedId(null);
+        }, 1200);
+      }
+    });
+  }, [activeCategory, pendingScrollId, searchQuery]);
+
+  // Keyboard shortcuts: Esc closes (or clears search first), Ctrl+F / '/' focuses search.
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (document.querySelector(".modal-backdrop")) return;
+
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.key === "Escape") {
+        if (searchQuery.trim()) {
+          e.preventDefault();
+          setSearchQuery("");
+          searchInputRef.current?.focus();
+        } else {
+          e.preventDefault();
+          onClose();
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
+      if (e.key === "/" && !isEditable) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, searchQuery]);
+
+  function handleNavKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const keys = ["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"];
+    if (!keys.includes(e.key)) return;
+
+    const buttons = Array.from(
+      navListRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+    );
+    const currentIndex = buttons.indexOf(
+      document.activeElement as HTMLButtonElement,
+    );
+    if (currentIndex === -1) return;
+
+    e.preventDefault();
+    const delta = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+    const nextIndex = (currentIndex + delta + buttons.length) % buttons.length;
+    const nextBtn = buttons[nextIndex];
+    nextBtn.focus();
+    setActiveCategory(CATEGORIES[nextIndex].id);
+    if (searchQuery.trim()) setSearchQuery("");
+  }
+
+  function formatInterval(minutes: number): string {
+    if (minutes < 60) return t("settings.intervalMinutes", { count: minutes });
+    if (minutes === 60) return t("settings.intervalHour");
+    if (minutes % 60 === 0 && minutes < 1440) {
+      return t("settings.intervalHours", { count: minutes / 60 });
+    }
+    if (minutes === 1440) return t("settings.intervalDay");
+    return t("settings.intervalMinutes", { count: minutes });
+  }
+
+  const searchIndex = useMemo<SearchEntry[]>(
+    () => [
+      {
+        id: "language",
+        category: "general",
+        targetId: "setting-language",
+        title: t("settings.languageTitle"),
+        description: t("settings.languageDesc"),
+        keywords: t("settings.kw.language"),
+      },
+      {
+        id: "downloads",
+        category: "general",
+        targetId: "setting-downloads",
+        title: t("settings.downloadsTitle"),
+        description: t("settings.autoExtractTitle"),
+        keywords: t("settings.kw.downloads"),
+      },
+      {
+        id: "onboarding",
+        category: "general",
+        targetId: "setting-onboarding",
+        title: t("settings.onboardingTitle"),
+        description: t("settings.onboardingDesc"),
+        keywords: t("settings.kw.onboarding"),
+      },
+      {
+        id: "appearance",
+        category: "appearance",
+        targetId: "setting-appearance",
+        title: t("appearance.title"),
+        description: t("appearance.desc"),
+        keywords: t("settings.kw.appearance"),
+      },
+      {
+        id: "tray",
+        category: "background",
+        targetId: "setting-tray",
+        title: t("settings.trayGroupTitle"),
+        description: t("settings.closeToTrayTitle"),
+        keywords: t("settings.kw.tray"),
+      },
+      {
+        id: "updates",
+        category: "background",
+        targetId: "setting-updates",
+        title: t("settings.updatesGroupTitle"),
+        description: t("settings.bgCheckDesc"),
+        keywords: t("settings.kw.updates"),
+      },
+      {
+        id: "virustotal",
+        category: "security",
+        targetId: "setting-virustotal",
+        title: t("settings.vtTitle"),
+        description: t("settings.vtCacheTitle"),
+        keywords: t("settings.kw.virustotal"),
+      },
+      {
+        id: "pat",
+        category: "security",
+        targetId: "setting-pat",
+        title: t("settings.patTitle"),
+        description: t("settings.patLabel"),
+        keywords: t("settings.kw.pat"),
+      },
+      {
+        id: "about",
+        category: "about",
+        targetId: "setting-about",
+        title: t("settings.aboutTitle"),
+        description: `${t("settings.aboutVersionLabel")} ${appVersion}`,
+        keywords: t("settings.kw.about"),
+      },
+      {
+        id: "data-dir",
+        category: "about",
+        targetId: "setting-data-dir",
+        title: t("settings.dataDirTitle"),
+        description: t("settings.aboutOpenConfigDir"),
+        keywords: t("settings.kw.dataDir"),
+      },
+      {
+        id: "privacy",
+        category: "about",
+        targetId: "setting-privacy",
+        title: t("settings.aboutPrivacyTitle"),
+        description: t("settings.aboutPrivacyDesc"),
+        keywords: t("settings.kw.privacy"),
+      },
+    ],
+    [appVersion, t],
+  );
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const matchingEntries = useMemo(() => {
+    if (!normalizedQuery) return [];
+    const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+    return searchIndex.filter((entry) => {
+      const haystack =
+        `${entry.title} ${entry.description} ${entry.keywords} ${t(
+          CATEGORIES.find((c) => c.id === entry.category)?.labelKey ??
+            "settings.cat.general",
+        )}`.toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
+    });
+  }, [normalizedQuery, searchIndex, t]);
+
+  const matchesByCategory = useMemo(() => {
+    const counts: Partial<Record<SettingsCategory, number>> = {};
+    for (const entry of matchingEntries) {
+      counts[entry.category] = (counts[entry.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [matchingEntries]);
+
+  function handleSelectCategory(category: SettingsCategory) {
+    setActiveCategory(category);
+    if (normalizedQuery) {
+      setSearchQuery("");
+    }
+  }
+
+  function handleJumpToResult(entry: SearchEntry) {
+    setActiveCategory(entry.category);
+    setSearchQuery("");
+    setPendingScrollId(entry.targetId);
+  }
+
   async function patchSettings(patch: Partial<AppSettings>) {
     try {
       await onSave({ ...settings, ...patch });
-      onNotify("success", t("settings.savedToast"));
+      showSavedBadge();
     } catch (err) {
       onNotify(
         "error",
@@ -135,11 +448,26 @@ export function SettingsView({
     }
   }
 
+  function handleLanguageSelect(nextLang: Language) {
+    if (language === nextLang) return;
+    onLanguageChange(nextLang);
+    showSavedBadge();
+  }
+
+  function handleAppearanceUpdate(next: AppearanceSettings) {
+    onAppearanceChange(next);
+    window.clearTimeout(appearanceBadgeTimerRef.current);
+    appearanceBadgeTimerRef.current = window.setTimeout(() => {
+      showSavedBadge();
+    }, 400);
+  }
+
   async function handleAutostart(enabled: boolean) {
     setAutostartBusy(true);
     try {
       const actual = await api.setAutostart(enabled);
       setAutostart(actual);
+      showSavedBadge();
       onNotify(
         "success",
         actual ? t("settings.autostartEnabled") : t("settings.autostartDisabled"),
@@ -167,9 +495,23 @@ export function SettingsView({
         await patchSettings({ baseInstallDir: picked });
       }
     } catch (err) {
-      setError(
-        typeof err === "string" ? err : t("settings.pickDirError"),
-      );
+      setError(typeof err === "string" ? err : t("settings.pickDirError"));
+    }
+  }
+
+  async function handleSaveBaseDir() {
+    setSavingBaseDir(true);
+    setError(null);
+    try {
+      await onSave({
+        ...settings,
+        baseInstallDir: baseInstallDir.trim() || null,
+      });
+      showSavedBadge();
+    } catch (err) {
+      setError(typeof err === "string" ? err : t("settings.saveSettingsError"));
+    } finally {
+      setSavingBaseDir(false);
     }
   }
 
@@ -189,6 +531,7 @@ export function SettingsView({
       if (!picked) return;
       const updated = await api.setRepoCustomInstallDir(repo.id, picked);
       onRepoUpdated(updated);
+      showSavedBadge();
       onNotify("success", t("settings.customDirSaved"), repo.alias);
     } catch (err) {
       onNotify(
@@ -203,6 +546,7 @@ export function SettingsView({
     try {
       const updated = await api.setRepoCustomInstallDir(repo.id, null);
       onRepoUpdated(updated);
+      showSavedBadge();
       onNotify("success", t("settings.customDirRestored"), repo.alias);
     } catch (err) {
       onNotify(
@@ -213,45 +557,39 @@ export function SettingsView({
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSavePat(e: FormEvent) {
     e.preventDefault();
-    setSaving(true);
-    setFeedback(null);
+    setSavingPat(true);
     setError(null);
     try {
       await onSave({
         ...settings,
         githubToken: token.trim() || null,
-        baseInstallDir: baseInstallDir.trim() || null,
       });
-      setFeedback(t("settings.savedLocalFeedback"));
+      showSavedBadge();
+      onNotify("success", t("settings.savedLocalFeedback"));
     } catch (err) {
-      setError(
-        typeof err === "string" ? err : t("settings.saveSettingsError"),
-      );
+      setError(typeof err === "string" ? err : t("settings.saveSettingsError"));
     } finally {
-      setSaving(false);
+      setSavingPat(false);
     }
   }
 
   async function handleClearToken() {
     setToken("");
-    setSaving(true);
-    setFeedback(null);
+    setSavingPat(true);
     setError(null);
     try {
       await onSave({
         ...settings,
         githubToken: null,
-        baseInstallDir: baseInstallDir.trim() || null,
       });
-      setFeedback(t("settings.tokenClearedFeedback"));
+      showSavedBadge();
+      onNotify("success", t("settings.tokenClearedFeedback"));
     } catch (err) {
-      setError(
-        typeof err === "string" ? err : t("settings.tokenClearError"),
-      );
+      setError(typeof err === "string" ? err : t("settings.tokenClearError"));
     } finally {
-      setSaving(false);
+      setSavingPat(false);
     }
   }
 
@@ -263,11 +601,10 @@ export function SettingsView({
         ...settings,
         virustotalApiKey: normalized,
       });
+      showSavedBadge();
       onNotify(
         "success",
-        normalized
-          ? t("settings.vtSavedToast")
-          : t("settings.vtClearedToast"),
+        normalized ? t("settings.vtSavedToast") : t("settings.vtClearedToast"),
       );
     } catch (err) {
       onNotify(
@@ -288,6 +625,7 @@ export function SettingsView({
         ...settings,
         virustotalApiKey: null,
       });
+      showSavedBadge();
       onNotify("success", t("settings.vtClearedToast"));
     } catch (err) {
       onNotify(
@@ -300,387 +638,742 @@ export function SettingsView({
     }
   }
 
+  async function handleClearVtCache() {
+    setVtClearingCache(true);
+    try {
+      const cleared = await api.clearVirusTotalCache();
+      showSavedBadge();
+      if (cleared === 0) {
+        onNotify("success", t("settings.vtCacheAlreadyEmpty"));
+      } else if (cleared === 1) {
+        onNotify("success", t("settings.vtCacheClearedOne"));
+      } else {
+        onNotify("success", t("settings.vtCacheClearedMany", { count: cleared }));
+      }
+    } catch (err) {
+      onNotify(
+        "error",
+        t("settings.vtCacheClearError"),
+        typeof err === "string" ? err : undefined,
+      );
+    } finally {
+      setVtClearingCache(false);
+    }
+  }
+
+  async function handleOpenConfigDir() {
+    try {
+      await api.openDataDir();
+    } catch (err) {
+      onNotify(
+        "error",
+        t("settings.aboutOpenConfigDirError"),
+        typeof err === "string" ? err : undefined,
+      );
+    }
+  }
+
+  const cardClass = (id: string) =>
+    `settings-card ${highlightedId === id ? "is-highlighted" : ""}`;
+
+  const intervalOptions = INTERVAL_OPTIONS.includes(
+    settings.checkIntervalMinutes,
+  )
+    ? INTERVAL_OPTIONS
+    : [...INTERVAL_OPTIONS, settings.checkIntervalMinutes].sort(
+        (a, b) => a - b,
+      );
+
   return (
-    <section className="detail-panel anim-rise">
-      <header className="detail-header">
-        <div>
+    <section className="settings-view anim-rise">
+      <header className="settings-header">
+        <div className="settings-header-text">
           <h1>{t("settings.title")}</h1>
           <p className="detail-slug">{t("settings.subtitle")}</p>
         </div>
+
+        <div className="settings-header-meta">
+          <span
+            className={`settings-saved-badge ${savedVisible ? "is-visible" : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            <Check size={13} strokeWidth={2.5} aria-hidden="true" />
+            {t("settings.savedBadge")}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm settings-close-btn"
+            onClick={onClose}
+            aria-label={t("settings.closeAria")}
+          >
+            <X size={14} aria-hidden="true" />
+            <span>{t("settings.closeLabel")}</span>
+            <kbd className="settings-kbd">Esc</kbd>
+          </button>
+        </div>
       </header>
 
-      <div className="settings-card">
-        <div className="settings-card-title-row">
-          <Globe size={16} />
-          <h2>{t("settings.languageTitle")}</h2>
-        </div>
-        <div className="switch-row">
-          <span className="switch-text">
-            <strong>{t("settings.languageTitle")}</strong>
-            <small>{t("settings.languageDesc")}</small>
-          </span>
-          <div
-            className="segmented-control"
-            role="radiogroup"
-            aria-label={t("settings.languageAria")}
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={language === "es"}
-              className={`segmented-btn ${language === "es" ? "active" : ""}`}
-              onClick={() => {
-                if (language !== "es") onLanguageChange("es");
-              }}
-            >
-              Español
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={language === "en"}
-              className={`segmented-btn ${language === "en" ? "active" : ""}`}
-              onClick={() => {
-                if (language !== "en") onLanguageChange("en");
-              }}
-            >
-              English
-            </button>
+      <div className="settings-layout">
+        <aside className="settings-nav-column">
+          <div className="settings-search-box">
+            <Search size={14} aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t("settings.searchPlaceholder")}
+              aria-label={t("settings.searchAria")}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="settings-search-clear"
+                onClick={() => {
+                  setSearchQuery("");
+                  searchInputRef.current?.focus();
+                }}
+                aria-label={t("settings.searchClearAria")}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            )}
           </div>
-        </div>
-      </div>
 
-      <AppearancePanel
-        appearance={settings.appearance}
-        onChange={onAppearanceChange}
-      />
+          <div
+            ref={navListRef}
+            className="settings-nav-list"
+            role="tablist"
+            aria-label={t("settings.navAria")}
+            onKeyDown={handleNavKeyDown}
+          >
+            {CATEGORIES.map((category) => {
+              const Icon = category.icon;
+              const isActive = !normalizedQuery && activeCategory === category.id;
+              const matchCount = matchesByCategory[category.id] ?? 0;
 
-      <div className="settings-card">
-        <h2>{t("settings.trayTitle")}</h2>
-        <p className="settings-description">{t("settings.trayDesc")}</p>
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`settings-nav-btn ${isActive ? "active" : ""}`}
+                  onClick={() => handleSelectCategory(category.id)}
+                >
+                  <Icon size={15} aria-hidden="true" />
+                  <span className="settings-nav-label">
+                    {t(category.labelKey)}
+                  </span>
+                  {normalizedQuery && matchCount > 0 && (
+                    <span className="settings-nav-count mono">{matchCount}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </aside>
 
-        <SwitchRow
-          title={t("settings.closeToTrayTitle")}
-          description={t("settings.closeToTrayDesc")}
-          checked={settings.closeToTray}
-          onChange={(value) => void patchSettings({ closeToTray: value })}
-        />
-        <SwitchRow
-          title={t("settings.minimizeToTrayTitle")}
-          description={t("settings.minimizeToTrayDesc")}
-          checked={settings.minimizeToTray}
-          onChange={(value) => void patchSettings({ minimizeToTray: value })}
-        />
-        <SwitchRow
-          title={t("settings.bgCheckTitle")}
-          description={t("settings.bgCheckDesc")}
-          checked={settings.backgroundCheckEnabled}
-          onChange={(value) =>
-            void patchSettings({ backgroundCheckEnabled: value })
-          }
-        />
-        <label className="switch-row">
-          <span className="switch-text">
-            <strong>{t("settings.intervalTitle")}</strong>
-            <small>{t("settings.intervalDesc")}</small>
-          </span>
-          <span className="inline-field">
-            <select
-              value={settings.checkIntervalMinutes}
-              disabled={!settings.backgroundCheckEnabled}
-              onChange={(e) =>
-                void patchSettings({
-                  checkIntervalMinutes: Number(e.target.value),
-                })
-              }
-            >
-              {(INTERVAL_OPTIONS.includes(settings.checkIntervalMinutes)
-                ? INTERVAL_OPTIONS
-                : [...INTERVAL_OPTIONS, settings.checkIntervalMinutes].sort(
-                    (a, b) => a - b,
-                  )
-              ).map((minutes) => (
-                <option key={minutes} value={minutes}>
-                  {formatInterval(minutes)}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
-        <SwitchRow
-          title={t("settings.notificationsTitle")}
-          description={t("settings.notificationsDesc")}
-          checked={settings.notificationsEnabled}
-          onChange={(value) =>
-            void patchSettings({ notificationsEnabled: value })
-          }
-        />
-        <SwitchRow
-          title={t("settings.autostartTitle")}
-          description={t("settings.autostartDesc")}
-          checked={autostart}
-          disabled={autostartBusy}
-          onChange={(value) => void handleAutostart(value)}
-        />
-      </div>
+        <div className="settings-content">
+          {error && <p className="alert alert-error">{error}</p>}
 
-      <form onSubmit={handleSubmit} className="settings-stack">
-        <div className="settings-card">
-          <h2>{t("settings.downloadsTitle")}</h2>
-          <p className="settings-description">
-            {t("settings.downloadsDescBefore")}
-            <code>&lt;base&gt;/&lt;repo&gt;/</code>
-            {t("settings.downloadsDescMid")}
-            <code>{defaultInstallDir || "Desktop/PortDock_Ports"}</code>.
-          </p>
+          {normalizedQuery ? (
+            <div key="search-results" className="settings-category-panel">
+              <div className="settings-card">
+                <h2>
+                  {matchingEntries.length === 1
+                    ? t("settings.searchResultsOne")
+                    : t("settings.searchResultsMany", {
+                        count: matchingEntries.length,
+                      })}
+                </h2>
 
-          <label className="field">
-            <span>{t("settings.baseDirLabel")}</span>
-            <div className="token-input-row">
-              <input
-                type="text"
-                value={baseInstallDir}
-                onChange={(e) => setBaseInstallDir(e.target.value)}
-                placeholder={defaultInstallDir || "Desktop/PortDock_Ports"}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void handleBrowseBaseDir()}
-              >
-                <FolderOpen size={15} />
-                {t("common.browse")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                onClick={() => void handleResetBaseDir()}
-                title={t("settings.resetDefaultDir")}
-                aria-label={t("settings.resetDefaultDir")}
-                disabled={!baseInstallDir}
-              >
-                <RotateCcw size={15} />
-              </button>
-            </div>
-          </label>
-
-          <SwitchRow
-            title={t("settings.autoExtractTitle")}
-            description={t("settings.autoExtractDesc")}
-            checked={settings.autoExtractZip}
-            onChange={(value) => void patchSettings({ autoExtractZip: value })}
-          />
-          <SwitchRow
-            title={t("settings.deleteZipTitle")}
-            description={t("settings.deleteZipDesc")}
-            checked={settings.deleteZipAfterExtract}
-            disabled={!settings.autoExtractZip}
-            onChange={(value) =>
-              void patchSettings({ deleteZipAfterExtract: value })
-            }
-          />
-          <SwitchRow
-            title={t("settings.askBeforeDownloadTitle")}
-            description={t("settings.askBeforeDownloadDesc")}
-            checked={!settings.downloadSetupCompleted}
-            onChange={(value) =>
-              void patchSettings({ downloadSetupCompleted: !value })
-            }
-          />
-
-          <div className="repo-dir-section">
-            <h3>{t("settings.customDirsTitle")}</h3>
-            <p className="field-hint">{t("settings.customDirsDesc")}</p>
-            {repositories.length === 0 ? (
-              <p className="field-hint">{t("settings.customDirsEmpty")}</p>
-            ) : (
-              <div className="repo-dir-list">
-                {repositories.map((repo) => {
-                  const effectiveBase =
-                    settings.baseInstallDir?.trim() ||
-                    defaultInstallDir ||
-                    "Desktop/PortDock_Ports";
-                  const sep = effectiveBase.includes("\\") ? "\\" : "/";
-                  const displayPath =
-                    repo.customInstallDir ??
-                    `${effectiveBase}${effectiveBase.endsWith(sep) ? "" : sep}${repo.repo}`;
-                  return (
-                    <div key={repo.id} className="repo-dir-row">
-                      <div className="repo-dir-info">
-                        <div className="repo-dir-title">
-                          <strong>{repo.alias}</strong>
-                          <span className="field-hint">
-                            {repo.owner}/{repo.repo}
-                          </span>
-                          {repo.customInstallDir && (
-                            <span className="badge badge-latest">
-                              {t("settings.customDirBadge")}
+                {matchingEntries.length === 0 ? (
+                  <div className="settings-search-empty">
+                    <p>
+                      {t("settings.searchEmpty", { query: searchQuery.trim() })}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setSearchQuery("");
+                        searchInputRef.current?.focus();
+                      }}
+                    >
+                      {t("settings.searchClearBtn")}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="settings-search-results">
+                    {matchingEntries.map((entry) => {
+                      const catMeta = CATEGORIES.find(
+                        (c) => c.id === entry.category,
+                      );
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          className="settings-search-result"
+                          onClick={() => handleJumpToResult(entry)}
+                        >
+                          <div className="settings-search-result-main">
+                            <span className="settings-search-result-head">
+                              <strong>{entry.title}</strong>
+                              {catMeta && (
+                                <span className="badge badge-tag">
+                                  {t(catMeta.labelKey)}
+                                </span>
+                              )}
                             </span>
-                          )}
+                            <small>{entry.description}</small>
+                          </div>
+                          <span className="settings-search-result-action">
+                            <span>{t("settings.searchJumpHint")}</span>
+                            <ArrowRight size={13} aria-hidden="true" />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div key={activeCategory} className="settings-category-panel">
+              {activeCategory === "general" && (
+                <>
+                  <div id="setting-language" className={cardClass("setting-language")}>
+                    <div className="settings-card-title-row">
+                      <Globe size={16} aria-hidden="true" />
+                      <h2>{t("settings.languageTitle")}</h2>
+                    </div>
+                    <div className="setting-row">
+                      <span className="setting-row-text">
+                        <strong>{t("settings.languageTitle")}</strong>
+                        <small>{t("settings.languageDesc")}</small>
+                      </span>
+                      <div className="setting-row-control">
+                        <div
+                          className="segmented-control"
+                          role="radiogroup"
+                          aria-label={t("settings.languageAria")}
+                        >
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={language === "es"}
+                            className={`segmented-btn ${language === "es" ? "active" : ""}`}
+                            onClick={() => handleLanguageSelect("es")}
+                          >
+                            Español
+                          </button>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={language === "en"}
+                            className={`segmented-btn ${language === "en" ? "active" : ""}`}
+                            onClick={() => handleLanguageSelect("en")}
+                          >
+                            English
+                          </button>
                         </div>
-                        <code className="repo-dir-path" title={displayPath}>
-                          {displayPath}
-                        </code>
                       </div>
-                      <div className="repo-dir-actions">
+                    </div>
+                  </div>
+
+                  <div id="setting-downloads" className={cardClass("setting-downloads")}>
+                    <h2>{t("settings.downloadsTitle")}</h2>
+                    <p className="settings-description">
+                      {t("settings.downloadsDescBefore")}
+                      <code>&lt;base&gt;/&lt;repo&gt;/</code>
+                      {t("settings.downloadsDescMid")}
+                      <code>{defaultInstallDir || "Desktop/PortDock_Ports"}</code>.
+                    </p>
+
+                    <label className="field">
+                      <span>{t("settings.baseDirLabel")}</span>
+                      <div className="token-input-row">
+                        <input
+                          type="text"
+                          value={baseInstallDir}
+                          onChange={(e) => setBaseInstallDir(e.target.value)}
+                          placeholder={defaultInstallDir || "Desktop/PortDock_Ports"}
+                        />
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => void handlePickRepoDir(repo)}
+                          className="btn btn-secondary"
+                          onClick={() => void handleBrowseBaseDir()}
                         >
-                          <FolderOpen size={14} />
+                          <FolderOpen size={15} aria-hidden="true" />
                           {t("common.browse")}
                         </button>
                         <button
                           type="button"
-                          className="btn btn-ghost btn-icon"
-                          onClick={() => void handleResetRepoDir(repo)}
-                          title={t("settings.useBaseDir")}
-                          aria-label={t("settings.restoreBaseDirAria", {
-                            alias: repo.alias,
-                          })}
-                          disabled={!repo.customInstallDir}
+                          className="btn btn-primary"
+                          onClick={() => void handleSaveBaseDir()}
+                          disabled={
+                            savingBaseDir ||
+                            baseInstallDir.trim() ===
+                              (settings.baseInstallDir ?? "").trim()
+                          }
                         >
-                          <RotateCcw size={14} />
+                          <Save size={15} aria-hidden="true" />
+                          {savingBaseDir
+                            ? t("common.saving")
+                            : t("settings.saveBaseDir")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => void handleResetBaseDir()}
+                          title={t("settings.resetDefaultDir")}
+                          aria-label={t("settings.resetDefaultDir")}
+                          disabled={!baseInstallDir}
+                        >
+                          <RotateCcw size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </label>
+
+                    <SwitchRow
+                      title={t("settings.autoExtractTitle")}
+                      description={t("settings.autoExtractDesc")}
+                      checked={settings.autoExtractZip}
+                      onChange={(value) =>
+                        void patchSettings({ autoExtractZip: value })
+                      }
+                    />
+                    <SwitchRow
+                      title={t("settings.deleteZipTitle")}
+                      description={t("settings.deleteZipDesc")}
+                      checked={settings.deleteZipAfterExtract}
+                      disabled={!settings.autoExtractZip}
+                      onChange={(value) =>
+                        void patchSettings({ deleteZipAfterExtract: value })
+                      }
+                    />
+                    <SwitchRow
+                      title={t("settings.askBeforeDownloadTitle")}
+                      description={t("settings.askBeforeDownloadDesc")}
+                      checked={!settings.downloadSetupCompleted}
+                      onChange={(value) =>
+                        void patchSettings({ downloadSetupCompleted: !value })
+                      }
+                    />
+
+                    <div className="repo-dir-section">
+                      <h3>{t("settings.customDirsTitle")}</h3>
+                      <p className="field-hint">{t("settings.customDirsDesc")}</p>
+                      {repositories.length === 0 ? (
+                        <p className="field-hint">
+                          {t("settings.customDirsEmpty")}
+                        </p>
+                      ) : (
+                        <div className="repo-dir-list">
+                          {repositories.map((repo) => {
+                            const effectiveBase =
+                              settings.baseInstallDir?.trim() ||
+                              defaultInstallDir ||
+                              "Desktop/PortDock_Ports";
+                            const sep = effectiveBase.includes("\\") ? "\\" : "/";
+                            const displayPath =
+                              repo.customInstallDir ??
+                              `${effectiveBase}${effectiveBase.endsWith(sep) ? "" : sep}${repo.repo}`;
+                            return (
+                              <div key={repo.id} className="repo-dir-row">
+                                <div className="repo-dir-info">
+                                  <div className="repo-dir-title">
+                                    <strong>{repo.alias}</strong>
+                                    <span className="field-hint">
+                                      {repo.owner}/{repo.repo}
+                                    </span>
+                                    {repo.customInstallDir && (
+                                      <span className="badge badge-latest">
+                                        {t("settings.customDirBadge")}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <code className="repo-dir-path" title={displayPath}>
+                                    {displayPath}
+                                  </code>
+                                </div>
+                                <div className="repo-dir-actions">
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => void handlePickRepoDir(repo)}
+                                  >
+                                    <FolderOpen size={14} aria-hidden="true" />
+                                    {t("common.browse")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-icon"
+                                    onClick={() => void handleResetRepoDir(repo)}
+                                    title={t("settings.useBaseDir")}
+                                    aria-label={t("settings.restoreBaseDirAria", {
+                                      alias: repo.alias,
+                                    })}
+                                    disabled={!repo.customInstallDir}
+                                  >
+                                    <RotateCcw size={14} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div id="setting-onboarding" className={cardClass("setting-onboarding")}>
+                    <div className="setting-row">
+                      <span className="setting-row-text">
+                        <strong>{t("settings.onboardingTitle")}</strong>
+                        <small>{t("settings.onboardingDesc")}</small>
+                      </span>
+                      <div className="setting-row-control">
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={onReopenOnboarding}
+                        >
+                          <Sparkles size={14} aria-hidden="true" />
+                          {t("settings.onboardingReopenBtn")}
                         </button>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+                  </div>
+                </>
+              )}
 
-        <div className="settings-card">
-          <h2>{t("settings.patTitle")}</h2>
-          <p className="settings-description">
-            {t("settings.patDescBefore")}
-            <code>304 Not Modified</code>
-            {t("settings.patDescAfter")}
-          </p>
+              {activeCategory === "appearance" && (
+                <div id="setting-appearance" className={highlightedId === "setting-appearance" ? "is-highlighted-wrap" : ""}>
+                  <AppearancePanel
+                    appearance={settings.appearance}
+                    onChange={handleAppearanceUpdate}
+                  />
+                </div>
+              )}
 
-          <label className="field">
-            <span>{t("settings.patLabel")}</span>
-            <div className="token-input-row">
-              <input
-                type={showToken ? "text" : "password"}
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder={t("settings.patPlaceholder")}
-                autoComplete="off"
-              />
-              <button
-                type="button"
-                className="btn btn-secondary btn-icon"
-                onClick={() => setShowToken((prev) => !prev)}
-                aria-label={
-                  showToken ? t("settings.hideToken") : t("settings.showToken")
-                }
-              >
-                {showToken ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
+              {activeCategory === "background" && (
+                <>
+                  <div id="setting-tray" className={cardClass("setting-tray")}>
+                    <h2>{t("settings.trayGroupTitle")}</h2>
+                    <p className="settings-description">
+                      {t("settings.trayDesc")}
+                    </p>
+
+                    <SwitchRow
+                      title={t("settings.closeToTrayTitle")}
+                      description={t("settings.closeToTrayDesc")}
+                      checked={settings.closeToTray}
+                      onChange={(value) =>
+                        void patchSettings({ closeToTray: value })
+                      }
+                    />
+                    <SwitchRow
+                      title={t("settings.minimizeToTrayTitle")}
+                      description={t("settings.minimizeToTrayDesc")}
+                      checked={settings.minimizeToTray}
+                      onChange={(value) =>
+                        void patchSettings({ minimizeToTray: value })
+                      }
+                    />
+                    <SwitchRow
+                      title={t("settings.autostartTitle")}
+                      description={t("settings.autostartDesc")}
+                      checked={autostart}
+                      disabled={autostartBusy}
+                      onChange={(value) => void handleAutostart(value)}
+                    />
+                  </div>
+
+                  <div id="setting-updates" className={cardClass("setting-updates")}>
+                    <h2>{t("settings.updatesGroupTitle")}</h2>
+                    <SwitchRow
+                      title={t("settings.bgCheckTitle")}
+                      description={t("settings.bgCheckDesc")}
+                      checked={settings.backgroundCheckEnabled}
+                      onChange={(value) =>
+                        void patchSettings({ backgroundCheckEnabled: value })
+                      }
+                    />
+                    <label className="switch-row">
+                      <span className="switch-text">
+                        <strong>{t("settings.intervalTitle")}</strong>
+                        <small>{t("settings.intervalDesc")}</small>
+                      </span>
+                      <span className="inline-field">
+                        <select
+                          value={settings.checkIntervalMinutes}
+                          disabled={!settings.backgroundCheckEnabled}
+                          onChange={(e) =>
+                            void patchSettings({
+                              checkIntervalMinutes: Number(e.target.value),
+                            })
+                          }
+                        >
+                          {intervalOptions.map((minutes) => (
+                            <option key={minutes} value={minutes}>
+                              {formatInterval(minutes)}
+                            </option>
+                          ))}
+                        </select>
+                      </span>
+                    </label>
+                    <SwitchRow
+                      title={t("settings.notificationsTitle")}
+                      description={t("settings.notificationsDesc")}
+                      checked={settings.notificationsEnabled}
+                      onChange={(value) =>
+                        void patchSettings({ notificationsEnabled: value })
+                      }
+                    />
+                  </div>
+                </>
+              )}
+
+              {activeCategory === "security" && (
+                <>
+                  <div id="setting-virustotal" className={cardClass("setting-virustotal")}>
+                    <div className="settings-card-title-row">
+                      <Shield size={16} aria-hidden="true" />
+                      <h2>{t("settings.vtTitle")}</h2>
+                    </div>
+                    <p className="settings-description">
+                      {t("settings.vtDescBefore")}
+                      <strong>{t("settings.vtDescLimit")}</strong>
+                      {t("settings.vtDescMid")}
+                      <code>x-apikey</code>.{" "}
+                      <button
+                        type="button"
+                        className="vt-external-link"
+                        onClick={() =>
+                          void api.openExternalUrl(VIRUSTOTAL_API_KEY_URL)
+                        }
+                      >
+                        {t("settings.vtGetFreeKey")}
+                        <ExternalLink size={12} aria-hidden="true" />
+                      </button>
+                    </p>
+
+                    <label className="field">
+                      <span>{t("settings.vtKeyLabel")}</span>
+                      <div className="token-input-row">
+                        <input
+                          type={showVtKey ? "text" : "password"}
+                          value={vtApiKey}
+                          onChange={(e) => setVtApiKey(e.target.value)}
+                          placeholder={t("settings.vtKeyPlaceholder")}
+                          autoComplete="off"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-icon"
+                          onClick={() => setShowVtKey((prev) => !prev)}
+                          aria-label={
+                            showVtKey
+                              ? t("settings.hideKey")
+                              : t("settings.showKey")
+                          }
+                        >
+                          {showVtKey ? (
+                            <EyeOff size={15} aria-hidden="true" />
+                          ) : (
+                            <Eye size={15} aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </label>
+
+                    <div className="settings-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void handleSaveVtKey()}
+                        disabled={vtSaving}
+                      >
+                        <Save size={15} aria-hidden="true" />
+                        {vtSaving ? t("common.saving") : t("common.save")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => void handleClearVtKey()}
+                        disabled={vtSaving || !vtApiKey}
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                        {t("common.clear")}
+                      </button>
+                    </div>
+
+                    <div className="settings-divider" />
+
+                    <div className="setting-row">
+                      <span className="setting-row-text">
+                        <strong>{t("settings.vtCacheTitle")}</strong>
+                        <small>{t("settings.vtCacheDesc")}</small>
+                      </span>
+                      <div className="setting-row-control">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void handleClearVtCache()}
+                          disabled={vtClearingCache}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                          {t("settings.vtClearCacheBtn")}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <form
+                    id="setting-pat"
+                    className={cardClass("setting-pat")}
+                    onSubmit={handleSavePat}
+                  >
+                    <h2>{t("settings.patTitle")}</h2>
+                    <p className="settings-description">
+                      {t("settings.patDescBefore")}
+                      <code>304 Not Modified</code>
+                      {t("settings.patDescAfter")}
+                    </p>
+
+                    <label className="field">
+                      <span>{t("settings.patLabel")}</span>
+                      <div className="token-input-row">
+                        <input
+                          type={showToken ? "text" : "password"}
+                          value={token}
+                          onChange={(e) => setToken(e.target.value)}
+                          placeholder={t("settings.patPlaceholder")}
+                          autoComplete="off"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-icon"
+                          onClick={() => setShowToken((prev) => !prev)}
+                          aria-label={
+                            showToken
+                              ? t("settings.hideToken")
+                              : t("settings.showToken")
+                          }
+                        >
+                          {showToken ? (
+                            <EyeOff size={15} aria-hidden="true" />
+                          ) : (
+                            <Eye size={15} aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </label>
+
+                    <div className="settings-actions">
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={savingPat}
+                      >
+                        <Save size={15} aria-hidden="true" />
+                        {savingPat
+                          ? t("common.saving")
+                          : t("settings.saveSettings")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => void handleClearToken()}
+                        disabled={savingPat || !token}
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                        {t("settings.clearToken")}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+
+              {activeCategory === "about" && (
+                <>
+                  <div id="setting-about" className={cardClass("setting-about")}>
+                    <div className="settings-about-hero">
+                      <img
+                        src={portdockLogo}
+                        alt="PortDock"
+                        width={44}
+                        height={44}
+                        className="settings-about-logo"
+                      />
+                      <div className="settings-about-info">
+                        <div className="settings-about-title-row">
+                          <h2>{t("settings.aboutTitle")}</h2>
+                          <span className="settings-version-badge mono">
+                            v{appVersion}
+                          </span>
+                        </div>
+                        <p className="settings-description">
+                          {t("settings.aboutDescription")}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="setting-data-dir" className={cardClass("setting-data-dir")}>
+                    <div className="setting-row">
+                      <span className="setting-row-text">
+                        <strong>{t("settings.dataDirTitle")}</strong>
+                        <small>
+                          {t("settings.dataDirDescBefore")}
+                          <code>portdock_state.json</code>
+                          {t("settings.dataDirDescAfter")}
+                        </small>
+                      </span>
+                      <div className="setting-row-control">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void handleOpenConfigDir()}
+                        >
+                          <FolderOpen size={14} aria-hidden="true" />
+                          {t("settings.aboutOpenConfigDir")}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="path-box">
+                      <Folder size={15} aria-hidden="true" />
+                      <code>{dataDirPath || t("settings.resolvingPath")}</code>
+                    </div>
+                  </div>
+
+                  <div id="setting-privacy" className={cardClass("setting-privacy")}>
+                    <div className="setting-row">
+                      <span className="setting-row-text">
+                        <strong>{t("settings.aboutPrivacyTitle")}</strong>
+                        <small>{t("settings.aboutPrivacyDesc")}</small>
+                      </span>
+                      <div className="setting-row-control">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            void api.openExternalUrl(PRIVACY_POLICY_URL)
+                          }
+                        >
+                          {t("settings.aboutPrivacyLink")}
+                          <ExternalLink size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
-          </label>
-
-          <div className="settings-actions">
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              <Save size={15} />
-              {saving ? t("common.saving") : t("settings.saveSettings")}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => void handleClearToken()}
-              disabled={saving || !token}
-            >
-              <Trash2 size={15} />
-              {t("settings.clearToken")}
-            </button>
-          </div>
-        </div>
-
-        {feedback && <p className="alert alert-info">{feedback}</p>}
-        {error && <p className="alert alert-error">{error}</p>}
-      </form>
-
-      <div className="settings-card">
-        <div className="settings-card-title-row">
-          <Shield size={16} />
-          <h2>{t("settings.vtTitle")}</h2>
-        </div>
-        <p className="settings-description">
-          {t("settings.vtDescBefore")}
-          <strong>{t("settings.vtDescLimit")}</strong>
-          {t("settings.vtDescMid")}
-          <code>x-apikey</code>.{" "}
-          <button
-            type="button"
-            className="vt-external-link"
-            onClick={() =>
-              void api.openExternalUrl("https://www.virustotal.com/gui/my-apikey")
-            }
-          >
-            {t("settings.vtGetFreeKey")}
-            <ExternalLink size={12} />
-          </button>
-        </p>
-
-        <label className="field">
-          <span>{t("settings.vtKeyLabel")}</span>
-          <div className="token-input-row">
-            <input
-              type={showVtKey ? "text" : "password"}
-              value={vtApiKey}
-              onChange={(e) => setVtApiKey(e.target.value)}
-              placeholder={t("settings.vtKeyPlaceholder")}
-              autoComplete="off"
-            />
-            <button
-              type="button"
-              className="btn btn-secondary btn-icon"
-              onClick={() => setShowVtKey((prev) => !prev)}
-              aria-label={
-                showVtKey ? t("settings.hideKey") : t("settings.showKey")
-              }
-            >
-              {showVtKey ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-          </div>
-        </label>
-
-        <div className="settings-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => void handleSaveVtKey()}
-            disabled={vtSaving}
-          >
-            <Save size={15} />
-            {vtSaving ? t("common.saving") : t("common.save")}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void handleClearVtKey()}
-            disabled={vtSaving || !vtApiKey}
-          >
-            <Trash2 size={15} />
-            {t("common.clear")}
-          </button>
-        </div>
-      </div>
-
-      <div className="settings-card">
-        <h2>{t("settings.dataDirTitle")}</h2>
-        <p className="settings-description">
-          {t("settings.dataDirDescBefore")}
-          <code>portdock_state.json</code>
-          {t("settings.dataDirDescAfter")}
-        </p>
-        <div className="path-box">
-          <Folder size={15} />
-          <code>{dataDirPath || t("settings.resolvingPath")}</code>
+          )}
         </div>
       </div>
     </section>

@@ -369,6 +369,57 @@ export interface TranslationSchema {
   "settings.dataDirDescAfter": string;
   "settings.resolvingPath": string;
 
+  // Settings redesign (categories, search, saved badge, about, cache)
+  "settings.cat.general": string;
+  "settings.cat.appearance": string;
+  "settings.cat.background": string;
+  "settings.cat.security": string;
+  "settings.cat.about": string;
+  "settings.navAria": string;
+  "settings.searchPlaceholder": string;
+  "settings.searchAria": string;
+  "settings.searchClearAria": string;
+  "settings.searchResultsOne": string;
+  "settings.searchResultsMany": string;
+  "settings.searchEmpty": string;
+  "settings.searchClearBtn": string;
+  "settings.searchJumpHint": string;
+  "settings.savedBadge": string;
+  "settings.closeAria": string;
+  "settings.closeLabel": string;
+  "settings.saveBaseDir": string;
+  "settings.onboardingTitle": string;
+  "settings.onboardingDesc": string;
+  "settings.onboardingReopenBtn": string;
+  "settings.trayGroupTitle": string;
+  "settings.updatesGroupTitle": string;
+  "settings.vtCacheTitle": string;
+  "settings.vtCacheDesc": string;
+  "settings.vtClearCacheBtn": string;
+  "settings.vtCacheClearedOne": string;
+  "settings.vtCacheClearedMany": string;
+  "settings.vtCacheAlreadyEmpty": string;
+  "settings.vtCacheClearError": string;
+  "settings.aboutTitle": string;
+  "settings.aboutDescription": string;
+  "settings.aboutVersionLabel": string;
+  "settings.aboutOpenConfigDir": string;
+  "settings.aboutOpenConfigDirError": string;
+  "settings.aboutPrivacyTitle": string;
+  "settings.aboutPrivacyDesc": string;
+  "settings.aboutPrivacyLink": string;
+  "settings.kw.language": string;
+  "settings.kw.downloads": string;
+  "settings.kw.onboarding": string;
+  "settings.kw.appearance": string;
+  "settings.kw.tray": string;
+  "settings.kw.updates": string;
+  "settings.kw.virustotal": string;
+  "settings.kw.pat": string;
+  "settings.kw.about": string;
+  "settings.kw.dataDir": string;
+  "settings.kw.privacy": string;
+
   // Appearance panel
   "appearance.title": string;
   "appearance.desc": string;

@@ -195,6 +195,10 @@
 .theme-card,
 .language-card,
 .segmented-btn,
+.settings-nav-btn,
+.settings-search-result,
+.settings-search-clear,
+.settings-search-box,
 .conflict-option-btn,
 .exec-item,
 .toast-close,
@@ -206,6 +210,22 @@
     background-color var(--dur-fast) var(--ease-out),
     border-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
+}
+
+.settings-category-panel {
+  animation: rise-in var(--dur-base) var(--ease-out) both;
+}
+
+.settings-saved-badge {
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+
+.settings-card {
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
 }
 
 .repo-item:hover {

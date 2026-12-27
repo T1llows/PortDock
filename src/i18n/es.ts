@@ -428,6 +428,72 @@ export const es: TranslationSchema = {
     " se almacena en el directorio de datos de la aplicación del sistema operativo (nunca dentro del repositorio Git).",
   "settings.resolvingPath": "Resolviendo ruta...",
 
+  // Settings redesign (categories, search, saved badge, about, cache)
+  "settings.cat.general": "General",
+  "settings.cat.appearance": "Apariencia",
+  "settings.cat.background": "Segundo plano",
+  "settings.cat.security": "Seguridad",
+  "settings.cat.about": "Acerca de",
+  "settings.navAria": "Categorías de ajustes",
+  "settings.searchPlaceholder": "Buscar ajuste...",
+  "settings.searchAria": "Buscar en los ajustes",
+  "settings.searchClearAria": "Limpiar búsqueda",
+  "settings.searchResultsOne": "1 resultado",
+  "settings.searchResultsMany": "{count} resultados",
+  "settings.searchEmpty": "No se encontraron ajustes para \"{query}\".",
+  "settings.searchClearBtn": "Limpiar búsqueda",
+  "settings.searchJumpHint": "Ir a la categoría",
+  "settings.savedBadge": "Guardado",
+  "settings.closeAria": "Cerrar ajustes",
+  "settings.closeLabel": "Cerrar",
+  "settings.saveBaseDir": "Guardar ruta",
+  "settings.onboardingTitle": "Asistente de bienvenida",
+  "settings.onboardingDesc":
+    "Vuelve a abrir el asistente inicial para reconfigurar el idioma y el tema de PortDock.",
+  "settings.onboardingReopenBtn": "Abrir asistente",
+  "settings.trayGroupTitle": "Bandeja del sistema",
+  "settings.updatesGroupTitle": "Comprobación automática y avisos",
+  "settings.vtCacheTitle": "Caché local de análisis",
+  "settings.vtCacheDesc":
+    "Los resultados se guardan localmente durante 24 horas para evitar consumir tu cuota gratuita.",
+  "settings.vtClearCacheBtn": "Limpiar caché",
+  "settings.vtCacheClearedOne": "Caché limpiada (1 entrada eliminada)",
+  "settings.vtCacheClearedMany": "Caché limpiada ({count} entradas eliminadas)",
+  "settings.vtCacheAlreadyEmpty": "La caché de análisis ya estaba vacía",
+  "settings.vtCacheClearError": "No se pudo limpiar la caché de VirusTotal",
+  "settings.aboutTitle": "PortDock",
+  "settings.aboutDescription":
+    "Gestor de escritorio open-source para monitorear, descargar, descomprimir, respaldar y ejecutar releases de GitHub, GitLab, Codeberg y Gitea/Forgejo.",
+  "settings.aboutVersionLabel": "Versión",
+  "settings.aboutOpenConfigDir": "Abrir carpeta",
+  "settings.aboutOpenConfigDirError":
+    "No se pudo abrir la carpeta de configuración",
+  "settings.aboutPrivacyTitle": "Política de privacidad",
+  "settings.aboutPrivacyDesc":
+    "Sin telemetría, sin cuentas y sin servidores propios. Tus credenciales y repositorios permanecen únicamente en este equipo.",
+  "settings.aboutPrivacyLink": "Ver política",
+  "settings.kw.language": "idioma language español english traduccion locale",
+  "settings.kw.downloads":
+    "descargas downloads carpeta folder ruta path zip extraer extract backup respaldo personalizado custom",
+  "settings.kw.onboarding":
+    "asistente bienvenida wizard onboarding configuracion inicial idioma tema",
+  "settings.kw.appearance":
+    "apariencia appearance tema theme color colores preset carbon neon emerald slate acento accent",
+  "settings.kw.tray":
+    "bandeja tray segundo plano background cerrar minimizar inicio automatico autostart startup sistema",
+  "settings.kw.updates":
+    "actualizaciones updates intervalo interval etag 304 notificaciones notifications avisos alertas",
+  "settings.kw.virustotal":
+    "virus virustotal seguridad security scan analizar api key byok cache caché cuota limite",
+  "settings.kw.pat":
+    "github token pat personal access token privacidad privado rate limit 304 etag seguridad security",
+  "settings.kw.about":
+    "acerca about portdock version versión informacion info",
+  "settings.kw.dataDir":
+    "carpeta datos config configuracion json local estado portdock_state.json abrir",
+  "settings.kw.privacy":
+    "privacidad privacy telemetria telemetry datos politica policy",
+
   // Appearance panel
   "appearance.title": "Apariencia",
   "appearance.desc":

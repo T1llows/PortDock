@@ -15,7 +15,7 @@ import {
 import { InstallConflictModal } from "./components/InstallConflictModal";
 import { RepoDetail } from "./components/RepoDetail";
 import { SelectExecutableModal } from "./components/SelectExecutableModal";
-import { SettingsView } from "./components/SettingsView";
+import { SettingsView, type SettingsCategory } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { ThemeOnboardingModal } from "./components/ThemeOnboardingModal";
 import type {
@@ -59,6 +59,9 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsInitialCategory, setSettingsInitialCategory] =
+    useState<SettingsCategory>("general");
+  const [reopenOnboarding, setReopenOnboarding] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingRepo, setEditingRepo] = useState<TrackedRepo | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
@@ -672,6 +675,7 @@ export function App() {
         languageOnboardingCompleted: true,
         themeOnboardingCompleted: true,
       });
+      setReopenOnboarding(false);
     } catch (err) {
       pushToast({
         kind: "error",
@@ -695,7 +699,10 @@ export function App() {
           setShowSettings(false);
         }}
         onOpenAddModal={() => setShowAddModal(true)}
-        onOpenSettings={() => setShowSettings(true)}
+        onOpenSettings={() => {
+          setSettingsInitialCategory("general");
+          setShowSettings(true);
+        }}
         onCheckAll={() => void handleCheckAll()}
       />
 
@@ -708,6 +715,9 @@ export function App() {
             repositories={repositories}
             dataDirPath={dataDirPath}
             defaultInstallDir={defaultInstallDir}
+            initialCategory={settingsInitialCategory}
+            onClose={() => setShowSettings(false)}
+            onReopenOnboarding={() => setReopenOnboarding(true)}
             onSave={handleSaveSettings}
             onLanguageChange={(lang) => void handleLanguageChange(lang)}
             onRepoUpdated={handleRepoUpdated}
@@ -743,7 +753,10 @@ export function App() {
             }
             onRepoUpdated={handleRepoUpdated}
             hasVirusTotalApiKey={Boolean(settings.virustotalApiKey?.trim())}
-            onOpenSettings={() => setShowSettings(true)}
+            onOpenSettings={() => {
+              setSettingsInitialCategory("security");
+              setShowSettings(true);
+            }}
           />
         ) : (
           <section className="welcome-panel anim-rise">
@@ -782,13 +795,17 @@ export function App() {
         />
       )}
 
-      {settingsLoaded && !settings.themeOnboardingCompleted && (
+      {((settingsLoaded && !settings.themeOnboardingCompleted) ||
+        reopenOnboarding) && (
         <ThemeOnboardingModal
           selectedLanguage={language}
           selectedPresetId={settings.appearance.presetId}
           onSelectLanguage={handleOnboardingSelectLanguage}
           onSelectPreset={handleOnboardingSelectPreset}
           onConfirm={handleOnboardingConfirm}
+          onClose={
+            reopenOnboarding ? () => setReopenOnboarding(false) : undefined
+          }
         />
       )}
 

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ArrowLeft, Check, Globe, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Check, Globe, Sparkles, X } from "lucide-react";
 import { useExitTransition } from "../hooks/useExitTransition";
 import { useI18n, type Language, type TranslationKey } from "../i18n";
 import { THEME_PRESETS } from "../theme/presets";
@@ -10,6 +10,7 @@ interface ThemeOnboardingModalProps {
   onSelectLanguage: (lang: Language) => void;
   onSelectPreset: (presetId: string) => void;
   onConfirm: () => Promise<void> | void;
+  onClose?: () => void;
 }
 
 const PRESET_TAGLINE_KEYS: Record<string, TranslationKey> = {
@@ -45,11 +46,26 @@ export function ThemeOnboardingModal({
   onSelectLanguage,
   onSelectPreset,
   onConfirm,
+  onClose,
 }: ThemeOnboardingModalProps) {
   const { t } = useI18n();
   const [step, setStep] = useState<1 | 2>(1);
   const [saving, setSaving] = useState(false);
-  const { closing, requestClose } = useExitTransition(() => {});
+  const { closing, requestClose } = useExitTransition(() => {
+    onClose?.();
+  });
+
+  useEffect(() => {
+    if (!onClose) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving) {
+        e.preventDefault();
+        requestClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, requestClose, saving]);
 
   async function handleConfirm() {
     if (saving) return;
@@ -87,9 +103,22 @@ export function ThemeOnboardingModal({
                 : t("onboarding.themeTitle")}
             </h2>
           </div>
-          <span className="onboarding-step-indicator" aria-live="polite">
-            {t("onboarding.stepLabel", { step })}
-          </span>
+          <div className="modal-header-actions">
+            <span className="onboarding-step-indicator" aria-live="polite">
+              {t("onboarding.stepLabel", { step })}
+            </span>
+            {onClose && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-sm"
+                onClick={() => requestClose()}
+                disabled={saving}
+                aria-label={t("common.close")}
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
         </div>
 
         {step === 1 ? (

@@ -132,6 +132,14 @@ export const api = {
     return invoke<string>("get_data_dir_path");
   },
 
+  openDataDir(): Promise<string> {
+    return invoke<string>("open_data_dir");
+  },
+
+  clearVirusTotalCache(): Promise<number> {
+    return invoke<number>("clear_virustotal_cache");
+  },
+
   getDefaultInstallDir(): Promise<string> {
     return invoke<string>("get_default_install_dir");
   },
