@@ -1,6 +1,7 @@
 import { CheckCircle2, Info, Rocket, X, XCircle } from "lucide-react";
 import type { CSSProperties } from "react";
 import type { Toast, ToastKind } from "../hooks/useToasts";
+import { useI18n } from "../i18n";
 
 interface ToastHostProps {
   toasts: Toast[];
@@ -21,6 +22,8 @@ function ToastIcon({ kind }: { kind: ToastKind }) {
 }
 
 export function ToastHost({ toasts, onDismiss }: ToastHostProps) {
+  const { t } = useI18n();
+
   return (
     <div className="toast-host" aria-live="polite" aria-atomic="false">
       {toasts.map((toast) => (
@@ -43,7 +46,7 @@ export function ToastHost({ toasts, onDismiss }: ToastHostProps) {
             type="button"
             className="toast-close"
             onClick={() => onDismiss(toast.id)}
-            aria-label="Cerrar notificación"
+            aria-label={t("toast.closeAria")}
           >
             <X size={14} />
           </button>

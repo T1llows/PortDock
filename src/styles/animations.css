@@ -193,6 +193,8 @@
 .repo-item,
 .tab-btn,
 .theme-card,
+.language-card,
+.segmented-btn,
 .conflict-option-btn,
 .exec-item,
 .toast-close,
@@ -216,11 +218,13 @@
 
 .conflict-option-btn:hover,
 .exec-item:hover,
-.theme-card:hover {
+.theme-card:hover,
+.language-card:hover {
   background-color: var(--bg-active);
 }
 
-.theme-card.selected:hover {
+.theme-card.selected:hover,
+.language-card.selected:hover {
   background-color: var(--color-primary-softer);
 }
 
@@ -367,8 +371,32 @@
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-.theme-card.selected .theme-check {
+.theme-card.selected .theme-check,
+.language-card.selected .theme-check {
   opacity: 1;
+}
+
+.language-card .theme-check {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+@keyframes onboarding-step-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.onboarding-step-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: onboarding-step-in var(--dur-base) var(--ease-out) both;
 }
 
 /* ---------------------------------------------------------------------------

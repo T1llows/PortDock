@@ -383,7 +383,40 @@ npm run tauri build
   - Búsqueda de colores hex literales en `app.css` y `animations.css`: ✅ 0 coincidencias
   - **Sin `git push`.** Pendiente de prueba manual con una API key real de VirusTotal en escritorio.
 
-## 15. Pendientes — Próximas fases
+## 15. Internacionalización (i18n ES/EN) y onboarding en 2 pasos
+
+- **Persistencia y backend Rust (`src-tauri/src/storage.rs`, `background.rs`, `commands.rs`, `lib.rs`):**
+  - Nuevos campos en `AppSettings` con `#[serde(default)]` para compatibilidad con instalaciones previas: `language: Option<String>` (`"es"` | `"en"`) y `languageOnboardingCompleted: bool`.
+  - Helpers `normalize_language(Option<&str>)` y `effective_language(Option<&str>)` (default `"es"`).
+  - Nuevo comando Tauri `set_language(language: String) -> Result<String, String>` (registrado en `lib.rs`) que valida, persiste y llama a `background::update_tray_language`.
+  - `save_settings` también normaliza `language`, persiste `languageOnboardingCompleted` y actualiza el menú del System Tray.
+  - `background.rs`: `build_tray_menu(app, lang)` y `update_tray_language(app, lang)` reconstruyen dinámicamente el menú de la bandeja (`"Abrir PortDock"` / `"Buscar actualizaciones"` / `"Salir"` vs. `"Open PortDock"` / `"Check for updates"` / `"Quit"`). Las notificaciones nativas de `run_check_cycle` (nueva actualización y chequeo manual al día) usan el idioma activo.
+- **Core i18n frontend (`src/i18n/`):**
+  - `types.ts`: `Language = "es" | "en"`, `TranslationSchema` plano fuertemente tipado y `TranslationKey`.
+  - `es.ts` y `en.ts`: diccionarios completos compartiendo exactamente `TranslationSchema` (fallo de compilación en TypeScript si falta una clave).
+  - `index.tsx`: `I18nProvider`, `applyCachedLanguage()` (clave `localStorage` `"portdock:language"` para pintar sin parpadeo antes del primer render), sincronización de `document.documentElement.lang` y hook `useI18n()` con `t(key, params?)` (interpolación `{param}`), `formatDate()` (`Intl.DateTimeFormat` con `es-ES` / `en-US`), `formatBytes()` y `formatMb()`.
+  - `src/main.tsx` invoca `applyCachedLanguage()` y envuelve `<App />` con `<I18nProvider>`.
+- **Onboarding en 2 pasos (`src/components/ThemeOnboardingModal.tsx`, `src/styles/app.css`, `src/styles/animations.css`):**
+  - Indicador sutil `1 / 2` y `2 / 2` con transición `onboarding-step-in` respetando `prefers-reduced-motion` y `.app-paused`.
+  - **Paso 1 — Idioma:** título bilingüe (`"Elige tu idioma / Choose your language"`), tarjetas sobrias estilo Carbon (`Español` / `English`) con cambio instantáneo en toda la UI y botón **Continuar / Continue**.
+  - **Paso 2 — Tema:** grid 2×2 existente (Carbon, Neon, Emerald, Slate) traducido al idioma elegido, botón **Atrás / Back** y botón **Comenzar / Get started** que guarda idioma, tema y ambos flags de onboarding.
+- **Selector en Ajustes (`src/components/SettingsView.tsx`):**
+  - Nueva tarjeta **Idioma / Language** con control segmentado (`Español` | `English`) que actualiza al instante la interfaz, `document.documentElement.lang`, `localStorage`, la persistencia Rust y el menú del System Tray.
+- **Cobertura de traducción y auditoría i18n (`src/i18n/errors.ts`, `es.ts`, `en.ts`, `types.ts`):**
+  - **Cero textos visibles hardcodeados** en `src/components/*.tsx` y `src/App.tsx` (incluyendo placeholders `repoModal.baseUrlPlaceholder` y `settings.patPlaceholder`).
+  - **Mapeo de errores del backend (`src/i18n/errors.ts`):** `localizeBackendError` y `localizeVirusTotalError` traducen al idioma activo los errores devueltos desde Rust (`estado interno bloqueado`, `repositorio no encontrado`, `descarga cancelada`, inicio MSIX, `rate limit`/429, `401`, `404`, permisos denegados, errores de extracción `.zip`, red y códigos tipados `VirusTotalError`).
+  - **Pluralización real (`*One` / `*Many`):** eliminados los patrones `(s)`/`(es)` en ambos idiomas (pendientes en sidebar, barra de estado, releases obtenidas, archivos en historial, detecciones y confirmaciones de VirusTotal).
+  - **Terminología nativa ES/EN (Linear / Raycast / GitHub Desktop):** ajustes en `en.ts` como `Update available`, `Launch`, `Check updates`, `Latest release & downloads`, `Mark as installed`, `Installed`, `Download complete`, `{count} files`, `{count} dl`, `repository tracked` / `repositories tracked`, y `Flagged` en VirusTotal.
+  - **Blindaje responsivo en `src/styles/app.css`:** añadidos `flex-wrap: wrap` y `min-width: 0` / `max-width: 100%` en `.detail-header`, `.detail-header-actions`, `.release-header`, `.release-actions`, `.asset-row-main`, `.asset-meta`, `.asset-vt-actions`, `.token-input-row`, `.settings-actions`, `.switch-row`, `.readme-actions`, `.modal-actions` y `white-space: nowrap` en `.badge`, para evitar desbordes horizontales y saltos de línea rotos en ventana mínima (`900×600`).
+- **Verificación:**
+  - Escaneo de atributos hardcodeados (`aria-label`, `placeholder`, `title`) en `src/`: ✅ 0 coincidencias
+  - Búsqueda de hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK (`5.28s`)
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (MSVC VS 18 BuildTools): ✅ OK (`12.22s`)
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **40 passed, 0 failed** (sin cambios en Rust en esta pasada de auditoría)
+  - **Sin `git push`.**
+
+## 16. Pendientes — Próximas fases
 
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
 - Tokens opcionales por proveedor/host (hoy el PAT en Ajustes aplica solo a GitHub).

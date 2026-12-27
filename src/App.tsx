@@ -3,6 +3,8 @@ import { api } from "./api/tauri";
 import portdockLogo from "./assets/portdock-icon.svg";
 import { useAppPause } from "./hooks/useAppPause";
 import { useToasts } from "./hooks/useToasts";
+import { normalizeLanguage, useI18n, type Language } from "./i18n";
+import { localizeBackendError } from "./i18n/errors";
 import { applyAppearance, normalizeAppearance } from "./theme/theme";
 import { ToastHost } from "./components/ToastHost";
 import { AddRepoModal } from "./components/AddRepoModal";
@@ -52,6 +54,7 @@ function generateDownloadId(): string {
 }
 
 export function App() {
+  const { language, setLanguage, t } = useI18n();
   const [repositories, setRepositories] = useState<TrackedRepo[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -72,6 +75,8 @@ export function App() {
     checkIntervalMinutes: 60,
     notificationsEnabled: true,
     appearance: normalizeAppearance(null),
+    language: null,
+    languageOnboardingCompleted: false,
   });
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const { toasts, push: pushToast, dismiss: dismissToast } = useToasts();
@@ -116,9 +121,14 @@ export function App() {
             api.getDataDirPath(),
             api.getDefaultInstallDir(),
           ]);
+        const loadedLang = normalizeLanguage(loadedSettings.language);
+        if (loadedLang) {
+          setLanguage(loadedLang);
+        }
         setRepositories(repos);
         setSettings({
           ...loadedSettings,
+          language: loadedLang,
           appearance: normalizeAppearance(loadedSettings.appearance),
         });
         setSettingsLoaded(true);
@@ -128,14 +138,11 @@ export function App() {
           setSelectedId(repos[0].id);
         }
       } catch (err) {
-        setGlobalError(
-          typeof err === "string"
-            ? err
-            : "Error al inicializar los datos locales de PortDock.",
-        );
+        setGlobalError(localizeBackendError(err, t, "app.initError"));
       }
     }
     void bootstrap();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Keeps the finished download card visible briefly so the completion animation plays.
@@ -173,8 +180,11 @@ export function App() {
       api.onUpdateFound((event) => {
         pushToast({
           kind: "update",
-          title: "Nueva actualización",
-          message: `${event.alias} ${event.version} ya está disponible.`,
+          title: t("app.updateToastTitle"),
+          message: t("app.updateToastBody", {
+            alias: event.alias,
+            version: event.version,
+          }),
           durationMs: 8000,
         });
       }),
@@ -192,7 +202,7 @@ export function App() {
       disposed = true;
       unlisteners.forEach((fn) => fn());
     };
-  }, [pushToast]);
+  }, [pushToast, t]);
 
   useEffect(() => {
     const timers = downloadClearTimers.current;
@@ -295,9 +305,7 @@ export function App() {
         return next;
       });
     } catch (err) {
-      setGlobalError(
-        typeof err === "string" ? err : "No se pudo eliminar el repositorio.",
-      );
+      setGlobalError(localizeBackendError(err, t, "app.removeRepoError"));
     }
   }
 
@@ -310,19 +318,19 @@ export function App() {
       setRepositories((prev) =>
         prev.map((r) => (r.id === id ? response.repo : r)),
       );
+      const count = response.repo.cachedReleases.length;
       setStatusByRepo((prev) => ({
         ...prev,
         [id]: response.notModified
-          ? "Sin cambios (304 Not Modified — ETag caché sin consumir rate limit)."
-          : `Actualizado: ${response.repo.cachedReleases.length} release(s) obtenidas.`,
+          ? t("app.checkNotModified")
+          : count === 1
+            ? t("app.checkUpdatedOne")
+            : t("app.checkUpdatedMany", { count }),
       }));
     } catch (err) {
       setErrorByRepo((prev) => ({
         ...prev,
-        [id]:
-          typeof err === "string"
-            ? err
-            : "Error al consultar actualizaciones.",
+        [id]: localizeBackendError(err, t, "app.checkError"),
       }));
     } finally {
       setCheckingId(null);
@@ -348,23 +356,25 @@ export function App() {
       const nextErrors: Record<string, string | null> = {};
       for (const item of results) {
         if (item.error) {
-          nextErrors[item.id] = item.error;
+          nextErrors[item.id] = localizeBackendError(
+            item.error,
+            t,
+            "app.checkError",
+          );
         } else if (item.notModified) {
-          nextStatus[item.id] =
-            "Sin cambios (304 Not Modified — ETag caché sin consumir rate limit).";
+          nextStatus[item.id] = t("app.checkNotModified");
         } else if (item.repo) {
+          const count = item.repo.cachedReleases.length;
           nextStatus[item.id] =
-            `Actualizado: ${item.repo.cachedReleases.length} release(s) obtenidas.`;
+            count === 1
+              ? t("app.checkUpdatedOne")
+              : t("app.checkUpdatedMany", { count });
         }
       }
       setStatusByRepo((prev) => ({ ...prev, ...nextStatus }));
       setErrorByRepo((prev) => ({ ...prev, ...nextErrors }));
     } catch (err) {
-      setGlobalError(
-        typeof err === "string"
-          ? err
-          : "No se pudieron actualizar los repositorios.",
-      );
+      setGlobalError(localizeBackendError(err, t, "app.checkAllError"));
     } finally {
       setIsCheckingAll(false);
     }
@@ -380,10 +390,7 @@ export function App() {
     } catch (err) {
       setErrorByRepo((prev) => ({
         ...prev,
-        [id]:
-          typeof err === "string"
-            ? err
-            : "No se pudo actualizar la versión instalada.",
+        [id]: localizeBackendError(err, t, "app.setInstalledError"),
       }));
     }
   }
@@ -409,7 +416,7 @@ export function App() {
         totalBytes: asset.size > 0 ? asset.size : null,
         percentage: 0,
         speedBytesPerSec: 0,
-        message: "Iniciando descarga...",
+        message: t("app.downloadStarting"),
       },
     }));
 
@@ -427,19 +434,30 @@ export function App() {
         prev.map((r) => (r.id === repo.id ? result.repo : r)),
       );
       const backupNote = result.backupPath
-        ? ` Backup guardado en ${result.backupPath}.`
+        ? t("app.downloadBackupNote", { path: result.backupPath })
         : "";
       const summary = result.extracted
-        ? `Instalado ${releaseTag} en ${result.installPath} (ZIP descomprimido).${backupNote}`
-        : `Guardado ${releaseTag} en ${result.installPath}.${backupNote}`;
+        ? t("app.downloadInstalledExtracted", {
+            version: releaseTag,
+            path: result.installPath,
+            backup: backupNote,
+          })
+        : t("app.downloadInstalledSaved", {
+            version: releaseTag,
+            path: result.installPath,
+            backup: backupNote,
+          });
       setStatusByRepo((prev) => ({
         ...prev,
         [repo.id]: summary,
       }));
       pushToast({
         kind: "success",
-        title: "Descarga completada",
-        message: `${repo.alias} ${releaseTag} instalado correctamente.`,
+        title: t("app.downloadCompleteTitle"),
+        message: t("app.downloadCompleteBody", {
+          alias: repo.alias,
+          version: releaseTag,
+        }),
       });
       // Show the card's completed state briefly, then remove it.
       setActiveDownloads((prev) => {
@@ -452,17 +470,18 @@ export function App() {
       });
       scheduleCompletedClear(repo.id);
     } catch (err) {
-      const msg =
-        typeof err === "string"
-          ? err
-          : "Error durante la descarga o instalación.";
-      if (msg.toLowerCase().includes("cancelada")) {
+      const msg = localizeBackendError(err, t, "app.downloadErrorDefault");
+      if (
+        msg.toLowerCase().includes("cancelada") ||
+        msg.toLowerCase().includes("cancelled") ||
+        msg.toLowerCase().includes("canceled")
+      ) {
         setStatusByRepo((prev) => ({ ...prev, [repo.id]: msg }));
       } else {
         setErrorByRepo((prev) => ({ ...prev, [repo.id]: msg }));
         pushToast({
           kind: "error",
-          title: "Falló la descarga",
+          title: t("app.downloadFailedTitle"),
           message: msg,
           durationMs: 8000,
         });
@@ -497,10 +516,7 @@ export function App() {
     } catch (err) {
       setErrorByRepo((prev) => ({
         ...prev,
-        [repo.id]:
-          typeof err === "string"
-            ? err
-            : "No se pudo verificar la carpeta de instalación.",
+        [repo.id]: localizeBackendError(err, t, "app.checkInstallDirError"),
       }));
     }
   }
@@ -535,9 +551,7 @@ export function App() {
     try {
       await api.cancelDownload(downloadId);
     } catch (err) {
-      setGlobalError(
-        typeof err === "string" ? err : "No se pudo cancelar la descarga.",
-      );
+      setGlobalError(localizeBackendError(err, t, "app.cancelDownloadError"));
     }
   }
 
@@ -548,8 +562,7 @@ export function App() {
     } catch (err) {
       setErrorByRepo((prev) => ({
         ...prev,
-        [id]:
-          typeof err === "string" ? err : "No se pudo abrir la carpeta.",
+        [id]: localizeBackendError(err, t, "app.openFolderError"),
       }));
     }
   }
@@ -563,8 +576,7 @@ export function App() {
     try {
       await api.launchRepoPort(repo.id);
     } catch (err) {
-      const msg =
-        typeof err === "string" ? err : "No se pudo ejecutar el port.";
+      const msg = localizeBackendError(err, t, "app.launchPortError");
       setErrorByRepo((prev) => ({ ...prev, [repo.id]: msg }));
       setExecModal({ repo, launchAfterSave: true });
     }
@@ -588,8 +600,7 @@ export function App() {
       } catch (err) {
         setErrorByRepo((prev) => ({
           ...prev,
-          [repoId]:
-            typeof err === "string" ? err : "No se pudo ejecutar el port.",
+          [repoId]: localizeBackendError(err, t, "app.launchPortError"),
         }));
       }
     }
@@ -607,6 +618,20 @@ export function App() {
     setSettings((prev) => ({ ...saved, appearance: prev.appearance }));
   }
 
+  async function handleLanguageChange(nextLang: Language) {
+    setLanguage(nextLang);
+    setSettings((prev) => ({ ...prev, language: nextLang }));
+    try {
+      await api.setLanguage(nextLang);
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        title: t("app.saveLanguageErrorTitle"),
+        message: typeof err === "string" ? err : undefined,
+      });
+    }
+  }
+
   function handleAppearanceChange(next: AppearanceSettings) {
     setSettings((prev) => ({ ...prev, appearance: next }));
     window.clearTimeout(appearanceSaveTimer.current);
@@ -614,11 +639,16 @@ export function App() {
       api.saveAppearance(next).catch((err) => {
         pushToast({
           kind: "error",
-          title: "No se pudo guardar el tema",
+          title: t("app.saveThemeErrorTitle"),
           message: typeof err === "string" ? err : undefined,
         });
       });
     }, 350);
+  }
+
+  function handleOnboardingSelectLanguage(nextLang: Language) {
+    setLanguage(nextLang);
+    setSettings((prev) => ({ ...prev, language: nextLang }));
   }
 
   function handleOnboardingSelectPreset(presetId: string) {
@@ -638,12 +668,14 @@ export function App() {
       await api.saveAppearance(settings.appearance);
       await handleSaveSettings({
         ...settings,
+        language,
+        languageOnboardingCompleted: true,
         themeOnboardingCompleted: true,
       });
     } catch (err) {
       pushToast({
         kind: "error",
-        title: "No se pudo guardar la selección de tema",
+        title: t("app.saveOnboardingErrorTitle"),
         message: typeof err === "string" ? err : undefined,
       });
     }
@@ -677,6 +709,7 @@ export function App() {
             dataDirPath={dataDirPath}
             defaultInstallDir={defaultInstallDir}
             onSave={handleSaveSettings}
+            onLanguageChange={(lang) => void handleLanguageChange(lang)}
             onRepoUpdated={handleRepoUpdated}
             onAppearanceChange={handleAppearanceChange}
             onNotify={(kind, title, message) =>
@@ -721,17 +754,14 @@ export function App() {
               width={72}
               height={72}
             />
-            <h1>Bienvenido a PortDock</h1>
-            <p>
-              Monitorea, descarga y gestiona releases open-source desde GitHub,
-              GitLab, Codeberg y Gitea/Forgejo con caché ETag.
-            </p>
+            <h1>{t("welcome.title")}</h1>
+            <p>{t("welcome.description")}</p>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => setShowAddModal(true)}
             >
-              + Agregar tu primer repositorio
+              {t("welcome.addFirstRepo")}
             </button>
           </section>
         )}
@@ -754,7 +784,9 @@ export function App() {
 
       {settingsLoaded && !settings.themeOnboardingCompleted && (
         <ThemeOnboardingModal
+          selectedLanguage={language}
           selectedPresetId={settings.appearance.presetId}
+          onSelectLanguage={handleOnboardingSelectLanguage}
           onSelectPreset={handleOnboardingSelectPreset}
           onConfirm={handleOnboardingConfirm}
         />
@@ -800,20 +832,23 @@ export function App() {
         <span>
           <span className="mono">{repositories.length}</span>{" "}
           {repositories.length === 1
-            ? "repositorio en seguimiento"
-            : "repositorios en seguimiento"}
+            ? t("statusBar.trackedOne")
+            : t("statusBar.trackedMany")}
         </span>
-        {repositories.some((r) => r.hasUpdate) && (
-          <>
-            <span className="status-bar-sep">·</span>
-            <span>
-              <span className="mono">
-                {repositories.filter((r) => r.hasUpdate).length}
-              </span>{" "}
-              con actualización disponible
-            </span>
-          </>
-        )}
+        {repositories.some((r) => r.hasUpdate) && (() => {
+          const updateCount = repositories.filter((r) => r.hasUpdate).length;
+          return (
+            <>
+              <span className="status-bar-sep">·</span>
+              <span>
+                <span className="mono">{updateCount}</span>{" "}
+                {updateCount === 1
+                  ? t("statusBar.withUpdateOne")
+                  : t("statusBar.withUpdateMany")}
+              </span>
+            </>
+          );
+        })()}
       </footer>
 
       <ToastHost toasts={toasts} onDismiss={dismissToast} />

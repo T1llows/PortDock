@@ -1,5 +1,6 @@
 import { RotateCcw, Check } from "lucide-react";
 import { useMemo, type CSSProperties } from "react";
+import { useI18n, type TranslationKey } from "../i18n";
 import type { AppearanceSettings } from "../types";
 import {
   PRIMARY_PALETTE,
@@ -17,6 +18,32 @@ interface AppearancePanelProps {
   appearance: AppearanceSettings;
   onChange: (next: AppearanceSettings) => void;
 }
+
+const PRESET_TAGLINE_KEYS: Record<string, TranslationKey> = {
+  carbon: "theme.carbon.tagline",
+  neon: "theme.neon.tagline",
+  emerald: "theme.emerald.tagline",
+  slate: "theme.slate.tagline",
+};
+
+const COLOR_NAME_KEYS: Record<string, TranslationKey> = {
+  Índigo: "color.indigo",
+  "Índigo claro": "color.indigoLight",
+  Azul: "color.blue",
+  Cian: "color.cyan",
+  "Cian claro": "color.cyanLight",
+  Esmeralda: "color.emerald",
+  Menta: "color.mint",
+  Coral: "color.coral",
+  Ámbar: "color.amber",
+  Violeta: "color.violet",
+  Lavanda: "color.lavender",
+  Rojo: "color.red",
+  Turquesa: "color.teal",
+  Lima: "color.lime",
+  Salmón: "color.salmon",
+  Gris: "color.gray",
+};
 
 interface ColorSettingProps {
   label: string;
@@ -37,6 +64,8 @@ function ColorSetting({
   onPick,
   onClear,
 }: ColorSettingProps) {
+  const { t } = useI18n();
+
   return (
     <div className="color-setting">
       <div className="color-setting-head">
@@ -50,37 +79,41 @@ function ColorSetting({
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={onClear}
-              title="Volver al color del tema"
+              title={t("appearance.resetToThemeTitle")}
             >
               <RotateCcw size={12} />
-              Del tema
+              {t("appearance.resetToTheme")}
             </button>
           )}
         </span>
       </div>
 
       <div className="swatch-row">
-        {palette.map((color) => (
-          <button
-            key={color.hex}
-            type="button"
-            className={`swatch-btn ${value === color.hex ? "selected" : ""}`}
-            style={{ "--swatch-color": color.hex } as CSSProperties}
-            title={color.name}
-            aria-label={`${label}: ${color.name}`}
-            aria-pressed={value === color.hex}
-            onClick={() => onPick(color.hex)}
-          />
-        ))}
+        {palette.map((color) => {
+          const nameKey = COLOR_NAME_KEYS[color.name];
+          const colorLabel = nameKey ? t(nameKey) : color.name;
+          return (
+            <button
+              key={color.hex}
+              type="button"
+              className={`swatch-btn ${value === color.hex ? "selected" : ""}`}
+              style={{ "--swatch-color": color.hex } as CSSProperties}
+              title={colorLabel}
+              aria-label={`${label}: ${colorLabel}`}
+              aria-pressed={value === color.hex}
+              onClick={() => onPick(color.hex)}
+            />
+          );
+        })}
 
         <label className="color-picker-wrap">
           <input
             type="color"
             value={value}
             onChange={(e) => onPick(e.target.value.toLowerCase())}
-            aria-label={`${label}: selector libre de color`}
+            aria-label={t("appearance.customPickerAria", { label })}
           />
-          <span>Libre</span>
+          <span>{t("appearance.customPickerLabel")}</span>
         </label>
       </div>
     </div>
@@ -88,6 +121,8 @@ function ColorSetting({
 }
 
 export function AppearancePanel({ appearance, onChange }: AppearancePanelProps) {
+  const { t } = useI18n();
+
   const presetColors = useMemo(
     () => readPresetColors(appearance.presetId),
     [appearance.presetId],
@@ -107,16 +142,18 @@ export function AppearancePanel({ appearance, onChange }: AppearancePanelProps) 
 
   return (
     <div className="settings-card">
-      <h2>Apariencia</h2>
-      <p className="settings-description">
-        Personaliza toda la app en vivo. Los cambios se guardan
-        automáticamente y se recuerdan al reiniciar.
-      </p>
+      <h2>{t("appearance.title")}</h2>
+      <p className="settings-description">{t("appearance.desc")}</p>
 
-      <h3>Temas predefinidos</h3>
-      <div className="appearance-grid" role="radiogroup" aria-label="Temas">
+      <h3>{t("appearance.presetsTitle")}</h3>
+      <div
+        className="appearance-grid"
+        role="radiogroup"
+        aria-label={t("appearance.presetsAria")}
+      >
         {THEME_PRESETS.map((preset) => {
           const selected = appearance.presetId === preset.id;
+          const taglineKey = PRESET_TAGLINE_KEYS[preset.id];
           return (
             <button
               key={preset.id}
@@ -153,17 +190,17 @@ export function AppearancePanel({ appearance, onChange }: AppearancePanelProps) 
               </div>
               <div className="theme-card-info">
                 <strong>{preset.name}</strong>
-                <span>{preset.tagline}</span>
+                <span>{taglineKey ? t(taglineKey) : preset.tagline}</span>
               </div>
             </button>
           );
         })}
       </div>
 
-      <h3>Colores de acento</h3>
+      <h3>{t("appearance.accentsTitle")}</h3>
       <ColorSetting
-        label="Color principal"
-        hint="botón primario, pestaña activa, progreso y selección"
+        label={t("appearance.primaryLabel")}
+        hint={t("appearance.primaryHint")}
         value={primary}
         palette={PRIMARY_PALETTE}
         isCustom={!!appearance.primaryColor}
@@ -171,8 +208,8 @@ export function AppearancePanel({ appearance, onChange }: AppearancePanelProps) 
         onClear={() => onChange({ ...appearance, primaryColor: null })}
       />
       <ColorSetting
-        label="Color secundario"
-        hint="detalles y elementos secundarios"
+        label={t("appearance.secondaryLabel")}
+        hint={t("appearance.secondaryHint")}
         value={secondary}
         palette={SECONDARY_PALETTE}
         isCustom={!!appearance.secondaryColor}
@@ -180,12 +217,19 @@ export function AppearancePanel({ appearance, onChange }: AppearancePanelProps) 
         onClear={() => onChange({ ...appearance, secondaryColor: null })}
       />
 
-      <div className="live-preview" aria-label="Vista previa en vivo">
+      <div
+        className="live-preview"
+        aria-label={t("appearance.livePreviewAria")}
+      >
         <button type="button" className="btn btn-primary btn-sm">
-          Botón principal
+          {t("appearance.previewPrimaryBtn")}
         </button>
-        <span className="badge badge-update">Nueva actualización</span>
-        <span className="badge badge-latest">Más reciente</span>
+        <span className="badge badge-update">
+          {t("appearance.previewUpdateBadge")}
+        </span>
+        <span className="badge badge-latest">
+          {t("appearance.previewLatestBadge")}
+        </span>
         <div className="progress-track">
           <div
             className="progress-fill"
@@ -202,7 +246,7 @@ export function AppearancePanel({ appearance, onChange }: AppearancePanelProps) 
           disabled={isDefault}
         >
           <RotateCcw size={15} />
-          Restablecer tema predeterminado
+          {t("appearance.resetDefault")}
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { Plus, RefreshCw, Search, Settings } from "lucide-react";
 import portdockLogo from "../assets/portdock-icon.svg";
+import { useI18n } from "../i18n";
 import type { TrackedRepo } from "../types";
 import { getProviderDisplayInfo } from "../utils/providers";
 
@@ -29,6 +30,7 @@ export function Sidebar({
   onOpenSettings,
   onCheckAll,
 }: SidebarProps) {
+  const { t } = useI18n();
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filtered = repositories.filter((repo) => {
     if (!normalizedQuery) return true;
@@ -60,7 +62,11 @@ export function Sidebar({
         {pendingCount > 0 && (
           <span
             className="pending-pill"
-            title={`${pendingCount} actualización(es) pendiente(s)`}
+            title={
+              pendingCount === 1
+                ? t("sidebar.pendingUpdatesOne")
+                : t("sidebar.pendingUpdatesMany", { count: pendingCount })
+            }
           >
             {pendingCount}
           </span>
@@ -72,10 +78,10 @@ export function Sidebar({
           <Search size={14} className="search-icon" />
           <input
             type="text"
-            placeholder="Buscar repositorio..."
+            placeholder={t("sidebar.searchPlaceholder")}
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            aria-label="Buscar repositorio"
+            aria-label={t("sidebar.searchAria")}
           />
         </div>
 
@@ -86,27 +92,27 @@ export function Sidebar({
             onClick={onOpenAddModal}
           >
             <Plus size={15} />
-            Agregar repositorio
+            {t("sidebar.addRepo")}
           </button>
           <button
             type="button"
             className="btn btn-icon"
             onClick={onCheckAll}
             disabled={isCheckingAll || repositories.length === 0}
-            title="Buscar actualizaciones en todos"
-            aria-label="Buscar actualizaciones en todos"
+            title={t("sidebar.checkAllTitle")}
+            aria-label={t("sidebar.checkAllTitle")}
           >
             <RefreshCw size={15} className={isCheckingAll ? "spin" : ""} />
           </button>
         </div>
       </div>
 
-      <nav className="repo-list" aria-label="Repositorios seguidos">
+      <nav className="repo-list" aria-label={t("sidebar.reposAria")}>
         {filtered.length === 0 ? (
           <p className="empty-list">
             {repositories.length === 0
-              ? "Todavía no sigues ningún repositorio."
-              : "No hay coincidencias para tu búsqueda."}
+              ? t("sidebar.emptyNoRepos")
+              : t("sidebar.emptyNoMatches")}
           </p>
         ) : (
           filtered.map((repo, index) => {
@@ -129,15 +135,15 @@ export function Sidebar({
                   {repo.hasUpdate ? (
                     <span
                       className="update-dot"
-                      title="Actualización pendiente"
-                      aria-label="Actualización pendiente"
+                      title={t("sidebar.updatePending")}
+                      aria-label={t("sidebar.updatePending")}
                     />
                   ) : (
                     repo.latestVersion && (
                       <span
                         className="status-dot"
-                        title="Al día"
-                        aria-label="Al día"
+                        title={t("sidebar.upToDate")}
+                        aria-label={t("sidebar.upToDate")}
                       />
                     )
                   )}
@@ -148,9 +154,9 @@ export function Sidebar({
                 <div className="repo-meta">
                   <span
                     className={`version-tag ${repo.installedVersion ? "" : "uninstalled"}`}
-                    title={repo.installedVersion ?? "Sin instalar"}
+                    title={repo.installedVersion ?? t("sidebar.uninstalled")}
                   >
-                    {repo.installedVersion ?? "Sin instalar"}
+                    {repo.installedVersion ?? t("sidebar.uninstalled")}
                   </span>
                   <span className="version-arrow">→</span>
                   <span
@@ -173,7 +179,7 @@ export function Sidebar({
           onClick={onOpenSettings}
         >
           <Settings size={15} />
-          Ajustes
+          {t("sidebar.settings")}
         </button>
       </div>
     </aside>

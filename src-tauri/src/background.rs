@@ -11,7 +11,7 @@ use tauri_plugin_notification::NotificationExt;
 use tokio::time::{interval, MissedTickBehavior};
 
 use crate::commands::{check_single_repo, AppState};
-use crate::storage::AppSettings;
+use crate::storage::{effective_language, AppSettings};
 
 pub const MAIN_WINDOW: &str = "main";
 /// Emitted with a `bool` payload (`true` = window visible) whenever the window is shown/hidden.
@@ -56,19 +56,44 @@ pub fn hide_main_window(app: &AppHandle) {
     let _ = app.emit(EVENT_VISIBILITY, false);
 }
 
+fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
+    if lang == "en" {
+        ("Open PortDock", "Check for updates", "Quit")
+    } else {
+        ("Abrir PortDock", "Buscar actualizaciones", "Salir")
+    }
+}
+
+fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry>> {
+    let (show_label, check_label, quit_label) = tray_labels(lang);
+    let show = MenuItem::with_id(app, MENU_SHOW, show_label, true, None::<&str>)?;
+    let check = MenuItem::with_id(app, MENU_CHECK, check_label, true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, MENU_QUIT, quit_label, true, None::<&str>)?;
+    Menu::with_items(app, &[&show, &check, &separator, &quit])
+}
+
+/// Rebuilds the system tray context menu to match the active language (`"es"` | `"en"`).
+pub fn update_tray_language(app: &AppHandle, lang: &str) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    match build_tray_menu(app, lang) {
+        Ok(menu) => {
+            if let Err(err) = tray.set_menu(Some(menu)) {
+                eprintln!("[portdock] could not update tray menu: {err}");
+            }
+        }
+        Err(err) => eprintln!("[portdock] could not rebuild tray menu: {err}"),
+    }
+}
+
 /// Builds the tray icon (notification area) with its context menu.
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, MENU_SHOW, "Abrir ventana", true, None::<&str>)?;
-    let check = MenuItem::with_id(
-        app,
-        MENU_CHECK,
-        "Buscar actualizaciones ahora",
-        true,
-        None::<&str>,
-    )?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, MENU_QUIT, "Salir por completo", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &check, &separator, &quit])?;
+    let lang = current_settings(app)
+        .map(|s| effective_language(s.language.as_deref()))
+        .unwrap_or("es");
+    let menu = build_tray_menu(app, lang)?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("PortDock")
@@ -146,7 +171,7 @@ pub async fn run_check_cycle(app: &AppHandle, manual: bool) {
         return;
     };
 
-    let (ids, notifications_enabled) = {
+    let (ids, notifications_enabled, lang) = {
         let Ok(store) = state.store.lock() else {
             return;
         };
@@ -157,6 +182,7 @@ pub async fn run_check_cycle(app: &AppHandle, manual: bool) {
                 .map(|r| r.id.clone())
                 .collect::<Vec<_>>(),
             store.settings.notifications_enabled,
+            effective_language(store.settings.language.as_deref()),
         )
     };
 
@@ -204,17 +230,27 @@ pub async fn run_check_cycle(app: &AppHandle, manual: bool) {
     }
 
     if !found.is_empty() && notifications_enabled {
-        let body = match found.as_slice() {
-            [single] => format!("{} {} ya está disponible.", single.alias, single.version),
-            many => format!("{} ports tienen una nueva versión disponible.", many.len()),
+        let (title, body) = if lang == "en" {
+            let body = match found.as_slice() {
+                [single] => format!("{} {} is now available.", single.alias, single.version),
+                many => format!("{} ports have a new version available.", many.len()),
+            };
+            ("New update", body)
+        } else {
+            let body = match found.as_slice() {
+                [single] => format!("{} {} ya está disponible.", single.alias, single.version),
+                many => format!("{} ports tienen una nueva versión disponible.", many.len()),
+            };
+            ("Nueva actualización", body)
         };
-        notify(app, "Nueva actualización", &body);
+        notify(app, title, &body);
     } else if found.is_empty() && manual {
-        notify(
-            app,
-            "PortDock",
-            "Todo está al día: no hay nuevas versiones.",
-        );
+        let body = if lang == "en" {
+            "Everything is up to date: no new versions."
+        } else {
+            "Todo está al día: no hay nuevas versiones."
+        };
+        notify(app, "PortDock", body);
     }
 }
 

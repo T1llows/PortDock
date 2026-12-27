@@ -5,12 +5,15 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
+  Globe,
   RotateCcw,
   Save,
   Shield,
   Trash2,
 } from "lucide-react";
 import { api } from "../api/tauri";
+import { useI18n, type Language } from "../i18n";
+import { localizeBackendError } from "../i18n/errors";
 import type { AppearanceSettings, AppSettings, TrackedRepo } from "../types";
 import { AppearancePanel } from "./AppearancePanel";
 
@@ -20,20 +23,13 @@ interface SettingsViewProps {
   dataDirPath: string;
   defaultInstallDir: string;
   onSave: (settings: AppSettings) => Promise<void>;
+  onLanguageChange: (language: Language) => void;
   onRepoUpdated: (repo: TrackedRepo) => void;
   onAppearanceChange: (appearance: AppearanceSettings) => void;
   onNotify: (kind: "success" | "error", title: string, message?: string) => void;
 }
 
 const INTERVAL_OPTIONS = [5, 15, 30, 60, 120, 360, 720, 1440];
-
-function formatInterval(minutes: number): string {
-  if (minutes < 60) return `Cada ${minutes} minutos`;
-  if (minutes === 60) return "Cada hora";
-  if (minutes % 60 === 0 && minutes < 1440) return `Cada ${minutes / 60} horas`;
-  if (minutes === 1440) return "Una vez al día";
-  return `Cada ${minutes} minutos`;
-}
 
 interface SwitchRowProps {
   title: string;
@@ -77,10 +73,12 @@ export function SettingsView({
   dataDirPath,
   defaultInstallDir,
   onSave,
+  onLanguageChange,
   onRepoUpdated,
   onAppearanceChange,
   onNotify,
 }: SettingsViewProps) {
+  const { language, t } = useI18n();
   const [token, setToken] = useState(settings.githubToken ?? "");
   const [vtApiKey, setVtApiKey] = useState(settings.virustotalApiKey ?? "");
   const [baseInstallDir, setBaseInstallDir] = useState(
@@ -95,6 +93,16 @@ export function SettingsView({
 
   const [autostart, setAutostart] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(false);
+
+  function formatInterval(minutes: number): string {
+    if (minutes < 60) return t("settings.intervalMinutes", { count: minutes });
+    if (minutes === 60) return t("settings.intervalHour");
+    if (minutes % 60 === 0 && minutes < 1440) {
+      return t("settings.intervalHours", { count: minutes / 60 });
+    }
+    if (minutes === 1440) return t("settings.intervalDay");
+    return t("settings.intervalMinutes", { count: minutes });
+  }
 
   // Only resync the form drafts when these specific fields change, so live
   // appearance updates never discard unsaved edits.
@@ -117,11 +125,11 @@ export function SettingsView({
   async function patchSettings(patch: Partial<AppSettings>) {
     try {
       await onSave({ ...settings, ...patch });
-      onNotify("success", "Ajustes guardados");
+      onNotify("success", t("settings.savedToast"));
     } catch (err) {
       onNotify(
         "error",
-        "No se pudieron guardar los ajustes",
+        t("settings.saveErrorToast"),
         typeof err === "string" ? err : undefined,
       );
     }
@@ -134,14 +142,14 @@ export function SettingsView({
       setAutostart(actual);
       onNotify(
         "success",
-        actual ? "Inicio con el sistema activado" : "Inicio con el sistema desactivado",
-        actual ? "PortDock arrancará directo en la bandeja." : undefined,
+        actual ? t("settings.autostartEnabled") : t("settings.autostartDisabled"),
+        actual ? t("settings.autostartEnabledHint") : undefined,
       );
     } catch (err) {
       onNotify(
         "error",
-        "No se pudo cambiar el inicio con el sistema",
-        typeof err === "string" ? err : undefined,
+        t("settings.autostartError"),
+        localizeBackendError(err, t, "settings.autostartError"),
       );
     } finally {
       setAutostartBusy(false);
@@ -160,9 +168,7 @@ export function SettingsView({
       }
     } catch (err) {
       setError(
-        typeof err === "string"
-          ? err
-          : "No se pudo abrir el selector de carpeta.",
+        typeof err === "string" ? err : t("settings.pickDirError"),
       );
     }
   }
@@ -183,11 +189,11 @@ export function SettingsView({
       if (!picked) return;
       const updated = await api.setRepoCustomInstallDir(repo.id, picked);
       onRepoUpdated(updated);
-      onNotify("success", "Carpeta personalizada guardada", repo.alias);
+      onNotify("success", t("settings.customDirSaved"), repo.alias);
     } catch (err) {
       onNotify(
         "error",
-        "No se pudo guardar la carpeta personalizada",
+        t("settings.customDirError"),
         typeof err === "string" ? err : undefined,
       );
     }
@@ -197,11 +203,11 @@ export function SettingsView({
     try {
       const updated = await api.setRepoCustomInstallDir(repo.id, null);
       onRepoUpdated(updated);
-      onNotify("success", "Carpeta restaurada al valor base", repo.alias);
+      onNotify("success", t("settings.customDirRestored"), repo.alias);
     } catch (err) {
       onNotify(
         "error",
-        "No se pudo restaurar la carpeta",
+        t("settings.customDirRestoreError"),
         typeof err === "string" ? err : undefined,
       );
     }
@@ -218,10 +224,10 @@ export function SettingsView({
         githubToken: token.trim() || null,
         baseInstallDir: baseInstallDir.trim() || null,
       });
-      setFeedback("Ajustes guardados localmente fuera del repositorio.");
+      setFeedback(t("settings.savedLocalFeedback"));
     } catch (err) {
       setError(
-        typeof err === "string" ? err : "No se pudieron guardar los ajustes.",
+        typeof err === "string" ? err : t("settings.saveSettingsError"),
       );
     } finally {
       setSaving(false);
@@ -239,10 +245,10 @@ export function SettingsView({
         githubToken: null,
         baseInstallDir: baseInstallDir.trim() || null,
       });
-      setFeedback("Token eliminado.");
+      setFeedback(t("settings.tokenClearedFeedback"));
     } catch (err) {
       setError(
-        typeof err === "string" ? err : "No se pudo eliminar el token.",
+        typeof err === "string" ? err : t("settings.tokenClearError"),
       );
     } finally {
       setSaving(false);
@@ -260,13 +266,13 @@ export function SettingsView({
       onNotify(
         "success",
         normalized
-          ? "API key de VirusTotal guardada"
-          : "API key de VirusTotal eliminada",
+          ? t("settings.vtSavedToast")
+          : t("settings.vtClearedToast"),
       );
     } catch (err) {
       onNotify(
         "error",
-        "No se pudo guardar la API key de VirusTotal",
+        t("settings.vtSaveError"),
         typeof err === "string" ? err : undefined,
       );
     } finally {
@@ -282,11 +288,11 @@ export function SettingsView({
         ...settings,
         virustotalApiKey: null,
       });
-      onNotify("success", "API key de VirusTotal eliminada");
+      onNotify("success", t("settings.vtClearedToast"));
     } catch (err) {
       onNotify(
         "error",
-        "No se pudo eliminar la API key de VirusTotal",
+        t("settings.vtClearError"),
         typeof err === "string" ? err : undefined,
       );
     } finally {
@@ -298,12 +304,51 @@ export function SettingsView({
     <section className="detail-panel anim-rise">
       <header className="detail-header">
         <div>
-          <h1>Ajustes</h1>
-          <p className="detail-slug">
-            Configuración de descargas, credenciales y persistencia local.
-          </p>
+          <h1>{t("settings.title")}</h1>
+          <p className="detail-slug">{t("settings.subtitle")}</p>
         </div>
       </header>
+
+      <div className="settings-card">
+        <div className="settings-card-title-row">
+          <Globe size={16} />
+          <h2>{t("settings.languageTitle")}</h2>
+        </div>
+        <div className="switch-row">
+          <span className="switch-text">
+            <strong>{t("settings.languageTitle")}</strong>
+            <small>{t("settings.languageDesc")}</small>
+          </span>
+          <div
+            className="segmented-control"
+            role="radiogroup"
+            aria-label={t("settings.languageAria")}
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={language === "es"}
+              className={`segmented-btn ${language === "es" ? "active" : ""}`}
+              onClick={() => {
+                if (language !== "es") onLanguageChange("es");
+              }}
+            >
+              Español
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={language === "en"}
+              className={`segmented-btn ${language === "en" ? "active" : ""}`}
+              onClick={() => {
+                if (language !== "en") onLanguageChange("en");
+              }}
+            >
+              English
+            </button>
+          </div>
+        </div>
+      </div>
 
       <AppearancePanel
         appearance={settings.appearance}
@@ -311,28 +356,24 @@ export function SettingsView({
       />
 
       <div className="settings-card">
-        <h2>Segundo plano y bandeja</h2>
-        <p className="settings-description">
-          PortDock puede quedarse en la bandeja del sistema (iconos ocultos)
-          usando solo el backend ligero de Rust, y avisarte con una
-          notificación nativa cuando salga una nueva release.
-        </p>
+        <h2>{t("settings.trayTitle")}</h2>
+        <p className="settings-description">{t("settings.trayDesc")}</p>
 
         <SwitchRow
-          title="Cerrar a la bandeja"
-          description="Al cerrar la ventana, PortDock se oculta en la bandeja en lugar de salir."
+          title={t("settings.closeToTrayTitle")}
+          description={t("settings.closeToTrayDesc")}
           checked={settings.closeToTray}
           onChange={(value) => void patchSettings({ closeToTray: value })}
         />
         <SwitchRow
-          title="Minimizar a la bandeja"
-          description="Al minimizar, la ventana desaparece de la barra de tareas y queda en la bandeja."
+          title={t("settings.minimizeToTrayTitle")}
+          description={t("settings.minimizeToTrayDesc")}
           checked={settings.minimizeToTray}
           onChange={(value) => void patchSettings({ minimizeToTray: value })}
         />
         <SwitchRow
-          title="Buscar actualizaciones en segundo plano"
-          description="Chequeo liviano con ETag (las respuestas 304 no consumen rate limit)."
+          title={t("settings.bgCheckTitle")}
+          description={t("settings.bgCheckDesc")}
           checked={settings.backgroundCheckEnabled}
           onChange={(value) =>
             void patchSettings({ backgroundCheckEnabled: value })
@@ -340,8 +381,8 @@ export function SettingsView({
         />
         <label className="switch-row">
           <span className="switch-text">
-            <strong>Intervalo de comprobación</strong>
-            <small>Cada cuánto consulta el backend en segundo plano.</small>
+            <strong>{t("settings.intervalTitle")}</strong>
+            <small>{t("settings.intervalDesc")}</small>
           </span>
           <span className="inline-field">
             <select
@@ -367,34 +408,34 @@ export function SettingsView({
           </span>
         </label>
         <SwitchRow
-          title="Notificaciones de escritorio"
-          description="Muestra una notificación nativa al detectar una nueva release."
+          title={t("settings.notificationsTitle")}
+          description={t("settings.notificationsDesc")}
           checked={settings.notificationsEnabled}
           onChange={(value) =>
             void patchSettings({ notificationsEnabled: value })
           }
         />
         <SwitchRow
-          title="Iniciar con el sistema"
-          description="Arranca PortDock al iniciar sesión, directamente oculto en la bandeja."
+          title={t("settings.autostartTitle")}
+          description={t("settings.autostartDesc")}
           checked={autostart}
           disabled={autostartBusy}
           onChange={(value) => void handleAutostart(value)}
         />
       </div>
+
       <form onSubmit={handleSubmit} className="settings-stack">
         <div className="settings-card">
-          <h2>Descargas e instalación</h2>
+          <h2>{t("settings.downloadsTitle")}</h2>
           <p className="settings-description">
-            Carpeta base donde se extraerán los ports descargados. Cada
-            repositorio se guarda en{" "}
-            <code>&lt;carpeta-base&gt;/&lt;nombre-del-repositorio&gt;/</code>.
-            Si dejas el campo vacío, se usa la ruta por defecto:{" "}
+            {t("settings.downloadsDescBefore")}
+            <code>&lt;base&gt;/&lt;repo&gt;/</code>
+            {t("settings.downloadsDescMid")}
             <code>{defaultInstallDir || "Desktop/PortDock_Ports"}</code>.
           </p>
 
           <label className="field">
-            <span>Carpeta base de instalación</span>
+            <span>{t("settings.baseDirLabel")}</span>
             <div className="token-input-row">
               <input
                 type="text"
@@ -408,14 +449,14 @@ export function SettingsView({
                 onClick={() => void handleBrowseBaseDir()}
               >
                 <FolderOpen size={15} />
-                Examinar...
+                {t("common.browse")}
               </button>
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
                 onClick={() => void handleResetBaseDir()}
-                title="Restaurar carpeta por defecto"
-                aria-label="Restaurar carpeta por defecto"
+                title={t("settings.resetDefaultDir")}
+                aria-label={t("settings.resetDefaultDir")}
                 disabled={!baseInstallDir}
               >
                 <RotateCcw size={15} />
@@ -424,14 +465,14 @@ export function SettingsView({
           </label>
 
           <SwitchRow
-            title="Descomprimir .zip automáticamente"
-            description="Si está desactivado, los archivos descargados se guardan en la subcarpeta del repositorio sin extraer."
+            title={t("settings.autoExtractTitle")}
+            description={t("settings.autoExtractDesc")}
             checked={settings.autoExtractZip}
             onChange={(value) => void patchSettings({ autoExtractZip: value })}
           />
           <SwitchRow
-            title="Borrar el .zip temporal tras descomprimir"
-            description="Elimina el archivo comprimido cuando la extracción termina correctamente."
+            title={t("settings.deleteZipTitle")}
+            description={t("settings.deleteZipDesc")}
             checked={settings.deleteZipAfterExtract}
             disabled={!settings.autoExtractZip}
             onChange={(value) =>
@@ -439,8 +480,8 @@ export function SettingsView({
             }
           />
           <SwitchRow
-            title="Volver a preguntar antes de descargar"
-            description="Muestra el diálogo de configuración rápida de descargas la próxima vez que descargues un asset."
+            title={t("settings.askBeforeDownloadTitle")}
+            description={t("settings.askBeforeDownloadDesc")}
             checked={!settings.downloadSetupCompleted}
             onChange={(value) =>
               void patchSettings({ downloadSetupCompleted: !value })
@@ -448,16 +489,10 @@ export function SettingsView({
           />
 
           <div className="repo-dir-section">
-            <h3>Carpetas personalizadas por repositorio</h3>
-            <p className="field-hint">
-              Opcional: define una carpeta de destino específica (por ejemplo en
-              otro disco) para un repositorio puntual.
-            </p>
+            <h3>{t("settings.customDirsTitle")}</h3>
+            <p className="field-hint">{t("settings.customDirsDesc")}</p>
             {repositories.length === 0 ? (
-              <p className="field-hint">
-                Añade un repositorio para configurar una carpeta de destino
-                personalizada.
-              </p>
+              <p className="field-hint">{t("settings.customDirsEmpty")}</p>
             ) : (
               <div className="repo-dir-list">
                 {repositories.map((repo) => {
@@ -479,7 +514,7 @@ export function SettingsView({
                           </span>
                           {repo.customInstallDir && (
                             <span className="badge badge-latest">
-                              Personalizada
+                              {t("settings.customDirBadge")}
                             </span>
                           )}
                         </div>
@@ -494,14 +529,16 @@ export function SettingsView({
                           onClick={() => void handlePickRepoDir(repo)}
                         >
                           <FolderOpen size={14} />
-                          Examinar...
+                          {t("common.browse")}
                         </button>
                         <button
                           type="button"
                           className="btn btn-ghost btn-icon"
                           onClick={() => void handleResetRepoDir(repo)}
-                          title="Usar carpeta base"
-                          aria-label={`Restaurar carpeta base para ${repo.alias}`}
+                          title={t("settings.useBaseDir")}
+                          aria-label={t("settings.restoreBaseDirAria", {
+                            alias: repo.alias,
+                          })}
                           disabled={!repo.customInstallDir}
                         >
                           <RotateCcw size={14} />
@@ -516,28 +553,30 @@ export function SettingsView({
         </div>
 
         <div className="settings-card">
-          <h2>GitHub Personal Access Token (PAT)</h2>
+          <h2>{t("settings.patTitle")}</h2>
           <p className="settings-description">
-            Opcional. Aumenta el límite de peticiones de 60/hora a 5.000/hora y
-            permite consultar releases de repositorios privados. Las respuestas{" "}
-            <code>304 Not Modified</code> con ETag no consumen rate limit.
+            {t("settings.patDescBefore")}
+            <code>304 Not Modified</code>
+            {t("settings.patDescAfter")}
           </p>
 
           <label className="field">
-            <span>Token (se guarda solo en tu equipo)</span>
+            <span>{t("settings.patLabel")}</span>
             <div className="token-input-row">
               <input
                 type={showToken ? "text" : "password"}
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                placeholder="ghp_... o github_pat_..."
+                placeholder={t("settings.patPlaceholder")}
                 autoComplete="off"
               />
               <button
                 type="button"
                 className="btn btn-secondary btn-icon"
                 onClick={() => setShowToken((prev) => !prev)}
-                aria-label={showToken ? "Ocultar token" : "Mostrar token"}
+                aria-label={
+                  showToken ? t("settings.hideToken") : t("settings.showToken")
+                }
               >
                 {showToken ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
@@ -547,7 +586,7 @@ export function SettingsView({
           <div className="settings-actions">
             <button type="submit" className="btn btn-primary" disabled={saving}>
               <Save size={15} />
-              {saving ? "Guardando..." : "Guardar ajustes"}
+              {saving ? t("common.saving") : t("settings.saveSettings")}
             </button>
             <button
               type="button"
@@ -556,7 +595,7 @@ export function SettingsView({
               disabled={saving || !token}
             >
               <Trash2 size={15} />
-              Limpiar token
+              {t("settings.clearToken")}
             </button>
           </div>
         </div>
@@ -568,14 +607,13 @@ export function SettingsView({
       <div className="settings-card">
         <div className="settings-card-title-row">
           <Shield size={16} />
-          <h2>Seguridad (VirusTotal)</h2>
+          <h2>{t("settings.vtTitle")}</h2>
         </div>
         <p className="settings-description">
-          Opcional. Permite analizar un archivo antes de descargarlo mediante
-          la API v3 de VirusTotal (solo cuando lo solicitas). El plan gratuito
-          permite <strong>4 análisis/min y 500/día</strong>; los resultados se
-          cachean localmente 24 h. Tu clave se guarda únicamente en tu equipo y
-          solo se envía a VirusTotal en el encabezado <code>x-apikey</code>.{" "}
+          {t("settings.vtDescBefore")}
+          <strong>{t("settings.vtDescLimit")}</strong>
+          {t("settings.vtDescMid")}
+          <code>x-apikey</code>.{" "}
           <button
             type="button"
             className="vt-external-link"
@@ -583,26 +621,28 @@ export function SettingsView({
               void api.openExternalUrl("https://www.virustotal.com/gui/my-apikey")
             }
           >
-            Obtener API key gratuita
+            {t("settings.vtGetFreeKey")}
             <ExternalLink size={12} />
           </button>
         </p>
 
         <label className="field">
-          <span>API Key de VirusTotal</span>
+          <span>{t("settings.vtKeyLabel")}</span>
           <div className="token-input-row">
             <input
               type={showVtKey ? "text" : "password"}
               value={vtApiKey}
               onChange={(e) => setVtApiKey(e.target.value)}
-              placeholder="Pega tu API key de VirusTotal..."
+              placeholder={t("settings.vtKeyPlaceholder")}
               autoComplete="off"
             />
             <button
               type="button"
               className="btn btn-secondary btn-icon"
               onClick={() => setShowVtKey((prev) => !prev)}
-              aria-label={showVtKey ? "Ocultar API key" : "Mostrar API key"}
+              aria-label={
+                showVtKey ? t("settings.hideKey") : t("settings.showKey")
+              }
             >
               {showVtKey ? <EyeOff size={15} /> : <Eye size={15} />}
             </button>
@@ -617,7 +657,7 @@ export function SettingsView({
             disabled={vtSaving}
           >
             <Save size={15} />
-            {vtSaving ? "Guardando..." : "Guardar"}
+            {vtSaving ? t("common.saving") : t("common.save")}
           </button>
           <button
             type="button"
@@ -626,24 +666,23 @@ export function SettingsView({
             disabled={vtSaving || !vtApiKey}
           >
             <Trash2 size={15} />
-            Limpiar
+            {t("common.clear")}
           </button>
         </div>
       </div>
 
       <div className="settings-card">
-        <h2>Directorio de datos local</h2>
+        <h2>{t("settings.dataDirTitle")}</h2>
         <p className="settings-description">
-          El archivo <code>portdock_state.json</code> se almacena en el
-          directorio de datos de la aplicación del sistema operativo (nunca
-          dentro del repositorio Git).
+          {t("settings.dataDirDescBefore")}
+          <code>portdock_state.json</code>
+          {t("settings.dataDirDescAfter")}
         </p>
         <div className="path-box">
           <Folder size={15} />
-          <code>{dataDirPath || "Resolviendo ruta..."}</code>
+          <code>{dataDirPath || t("settings.resolvingPath")}</code>
         </div>
       </div>
     </section>
   );
 }
-

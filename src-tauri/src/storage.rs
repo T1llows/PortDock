@@ -148,6 +148,10 @@ pub struct AppSettings {
     pub notifications_enabled: bool,
     #[serde(default)]
     pub appearance: AppearanceSettings,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub language_onboarding_completed: bool,
 }
 
 impl Default for AppSettings {
@@ -166,12 +170,35 @@ impl Default for AppSettings {
             check_interval_minutes: DEFAULT_CHECK_INTERVAL_MINUTES,
             notifications_enabled: true,
             appearance: AppearanceSettings::default(),
+            language: None,
+            language_onboarding_completed: false,
         }
     }
 }
 
 pub fn clamp_check_interval(minutes: u32) -> u32 {
     minutes.clamp(MIN_CHECK_INTERVAL_MINUTES, MAX_CHECK_INTERVAL_MINUTES)
+}
+
+/// Normalizes a language tag to `"es"` or `"en"`; returns `None` for missing or unsupported values.
+pub fn normalize_language(value: Option<&str>) -> Option<String> {
+    let trimmed = value?.trim().to_ascii_lowercase();
+    match trimmed.as_str() {
+        "es" | "en" => Some(trimmed),
+        _ => None,
+    }
+}
+
+/// Returns the effective UI/tray language (`"en"` when explicitly selected, otherwise `"es"`).
+pub fn effective_language(value: Option<&str>) -> &'static str {
+    if value
+        .map(str::trim)
+        .is_some_and(|v| v.eq_ignore_ascii_case("en"))
+    {
+        "en"
+    } else {
+        "es"
+    }
 }
 
 /// Persisted root document.
@@ -267,6 +294,23 @@ mod tests {
         assert_eq!(parsed.appearance, AppearanceSettings::default());
         assert_eq!(parsed.appearance.preset_id, "carbon");
         assert_eq!(parsed.virustotal_api_key, None);
+        assert_eq!(parsed.language, None);
+        assert!(!parsed.language_onboarding_completed);
+    }
+
+    #[test]
+    fn language_helpers_normalize_and_default() {
+        assert_eq!(normalize_language(Some("es")), Some("es".to_string()));
+        assert_eq!(normalize_language(Some(" EN ")), Some("en".to_string()));
+        assert_eq!(normalize_language(Some("fr")), None);
+        assert_eq!(normalize_language(Some("")), None);
+        assert_eq!(normalize_language(None), None);
+
+        assert_eq!(effective_language(Some("en")), "en");
+        assert_eq!(effective_language(Some(" EN ")), "en");
+        assert_eq!(effective_language(Some("es")), "es");
+        assert_eq!(effective_language(None), "es");
+        assert_eq!(effective_language(Some("fr")), "es");
     }
 
     #[test]

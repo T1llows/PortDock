@@ -73,6 +73,8 @@ export interface AppSettings {
   checkIntervalMinutes: number;
   notificationsEnabled: boolean;
   appearance: AppearanceSettings;
+  language: "es" | "en" | null;
+  languageOnboardingCompleted: boolean;
 }
 
 export interface UpdateFoundEvent {

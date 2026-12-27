@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import { useI18n } from "../i18n";
 import type {
   AssetInfo,
   VirusTotalErrorCode,
@@ -67,20 +68,6 @@ export function buildVirusTotalWebUrl(
   return `https://www.virustotal.com/gui/url/${encodeBase64UrlNoPad(downloadUrl)}`;
 }
 
-function formatModeLabel(mode: VirusTotalScanResult["scan_mode"]): string {
-  return mode === "file_hash" ? "Hash SHA-256" : "URL";
-}
-
-function formatAnalysisDate(unixSeconds?: number | null): string | null {
-  if (!unixSeconds) return null;
-  const date = new Date(unixSeconds * 1000);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleString("es-ES", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
-
 export function AssetRow({
   asset,
   isDownloading,
@@ -93,8 +80,12 @@ export function AssetRow({
   onOpenExternal,
   formatBytes,
 }: AssetRowProps) {
+  const { t, formatDate } = useI18n();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [confirmMalicious, setConfirmMalicious] = useState(false);
+
+  const formatModeLabel = (mode: VirusTotalScanResult["scan_mode"]) =>
+    mode === "file_hash" ? t("asset.scanModeHash") : t("asset.scanModeUrl");
 
   const sha256 = extractSha256FromDigest(asset.digest);
   const fallbackWebUrl = buildVirusTotalWebUrl(asset.downloadUrl, sha256);
@@ -107,6 +98,9 @@ export function AssetRow({
   const isPending = result?.status === "pending";
 
   const detections = result ? result.malicious + result.suspicious : 0;
+  const analysisDate = result?.last_analysis_date
+    ? formatDate(result.last_analysis_date * 1000)
+    : null;
 
   const rowClasses = [
     "asset-item",
@@ -135,13 +129,15 @@ export function AssetRow({
         <div className="asset-meta">
           <span className="asset-size">{formatBytes(asset.size)}</span>
           {asset.downloadCount !== null && (
-            <span className="asset-size">{asset.downloadCount} desc.</span>
+            <span className="asset-size">
+              {t("asset.downloadsAbbrev", { count: asset.downloadCount })}
+            </span>
           )}
 
           {isScanning && (
             <span className="vt-pill vt-scanning" role="status">
               <Shield size={12} className="vt-shield-pulse" />
-              Consultando VirusTotal...
+              {t("asset.vtScanning")}
             </span>
           )}
 
@@ -150,10 +146,13 @@ export function AssetRow({
               type="button"
               className="vt-pill vt-clean"
               onClick={() => setDetailsOpen((prev) => !prev)}
-              title={`Analizado por ${formatModeLabel(result.scan_mode)}${result.cached ? " (caché 24 h)" : ""}. Clic para ver detalle.`}
+              title={t("asset.vtCleanTitle", {
+                mode: formatModeLabel(result.scan_mode),
+                cached: result.cached ? t("asset.vtCachedNote") : "",
+              })}
             >
               <CheckCircle2 size={12} />
-              0/{result.total_engines} motores · Limpio
+              {t("asset.vtCleanPill", { total: result.total_engines })}
             </button>
           )}
 
@@ -162,10 +161,15 @@ export function AssetRow({
               type="button"
               className="vt-pill vt-suspicious"
               onClick={() => setDetailsOpen((prev) => !prev)}
-              title={`Analizado por ${formatModeLabel(result.scan_mode)}. Clic para ver detalle.`}
+              title={t("asset.vtSuspiciousTitle", {
+                mode: formatModeLabel(result.scan_mode),
+              })}
             >
               <AlertTriangle size={12} />
-              {detections}/{result.total_engines} detecciones · Sospechoso
+              {t("asset.vtSuspiciousPill", {
+                count: detections,
+                total: result.total_engines,
+              })}
             </button>
           )}
 
@@ -174,17 +178,22 @@ export function AssetRow({
               type="button"
               className="vt-pill vt-malicious"
               onClick={() => setDetailsOpen((prev) => !prev)}
-              title={`Analizado por ${formatModeLabel(result.scan_mode)}. Clic para ver detalle.`}
+              title={t("asset.vtSuspiciousTitle", {
+                mode: formatModeLabel(result.scan_mode),
+              })}
             >
               <ShieldAlert size={12} />
-              {detections}/{result.total_engines} detecciones
+              {t("asset.vtMaliciousPill", {
+                count: detections,
+                total: result.total_engines,
+              })}
             </button>
           )}
 
           {isPending && result && (
             <span className="vt-pill vt-pending">
               <Clock size={12} />
-              En cola
+              {t("asset.vtPendingPill")}
             </span>
           )}
 
@@ -199,13 +208,13 @@ export function AssetRow({
               title={
                 hasVirusTotalApiKey
                   ? sha256
-                    ? "Analizar en VirusTotal por hash SHA-256"
-                    : "Analizar en VirusTotal por URL"
-                  : "Configurar API key de VirusTotal para analizar"
+                    ? t("asset.vtScanBtnHash")
+                    : t("asset.vtScanBtnUrl")
+                  : t("asset.vtScanBtnMissing")
               }
             >
               <Shield size={13} />
-              {result ? "Reanalizar" : "Analizar"}
+              {result ? t("asset.vtRescan") : t("asset.vtScan")}
             </button>
           )}
 
@@ -216,20 +225,17 @@ export function AssetRow({
             onClick={handleDownloadClick}
           >
             <Download size={13} />
-            Descargar
+            {t("asset.download")}
           </button>
         </div>
       </div>
 
-      {/* Popover inline cuando no hay API key */}
+      {/* Inline notice when API key is missing */}
       {scanState.kind === "missing_key" && (
         <div className="asset-vt-panel" role="status">
           <div className="asset-vt-info">
             <Shield size={14} />
-            <span>
-              Configura tu API key gratuita de VirusTotal en Ajustes para
-              analizar este archivo antes de descargarlo.
-            </span>
+            <span>{t("asset.vtMissingKeyMsg")}</span>
           </div>
           <div className="asset-vt-actions">
             <button
@@ -238,7 +244,7 @@ export function AssetRow({
               onClick={onOpenSettings}
             >
               <Settings size={13} />
-              Ir a Ajustes
+              {t("asset.goToSettings")}
             </button>
             <button
               type="button"
@@ -246,13 +252,13 @@ export function AssetRow({
               onClick={() => onOpenExternal(fallbackWebUrl)}
             >
               <ExternalLink size={13} />
-              Abrir en VirusTotal
+              {t("asset.openInVt")}
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-icon btn-sm"
               onClick={() => onDismissScan(asset.downloadUrl)}
-              aria-label="Cerrar aviso"
+              aria-label={t("asset.dismissAria")}
             >
               <X size={13} />
             </button>
@@ -260,7 +266,7 @@ export function AssetRow({
         </div>
       )}
 
-      {/* Detalle expandible del resultado (limpio, sospechoso o malicioso) */}
+      {/* Expandable scan result details */}
       {result && !isPending && detailsOpen && (
         <div className="asset-vt-panel">
           <div className="asset-vt-info">
@@ -268,13 +274,16 @@ export function AssetRow({
             {isSuspicious && <AlertTriangle size={14} />}
             {isMalicious && <ShieldAlert size={14} />}
             <span>
-              Método: <strong>{formatModeLabel(result.scan_mode)}</strong> ·{" "}
-              {result.malicious} malicioso(s), {result.suspicious} sospechoso(s),{" "}
-              {result.harmless} limpio(s), {result.undetected} sin detectar
-              {result.cached ? " · Caché 24 h" : ""}
-              {formatAnalysisDate(result.last_analysis_date)
-                ? ` · ${formatAnalysisDate(result.last_analysis_date)}`
-                : ""}
+              {t("asset.vtDetailMethod")}
+              <strong>{formatModeLabel(result.scan_mode)}</strong>
+              {t("asset.vtDetailCounts", {
+                malicious: result.malicious,
+                suspicious: result.suspicious,
+                harmless: result.harmless,
+                undetected: result.undetected,
+              })}
+              {result.cached ? t("asset.vtDetailCache") : ""}
+              {analysisDate ? ` · ${analysisDate}` : ""}
             </span>
           </div>
           <div className="asset-vt-actions">
@@ -284,13 +293,13 @@ export function AssetRow({
               onClick={() => onOpenExternal(result.permalink)}
             >
               <ExternalLink size={13} />
-              Ver reporte
+              {t("asset.vtViewReport")}
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-icon btn-sm"
               onClick={() => setDetailsOpen(false)}
-              aria-label="Ocultar detalle"
+              aria-label={t("asset.vtHideDetailAria")}
             >
               <X size={13} />
             </button>
@@ -298,38 +307,62 @@ export function AssetRow({
         </div>
       )}
 
-      {/* Enlace directo rápido cuando es sospechoso o malicioso */}
-      {result && (isMalicious || isSuspicious) && !detailsOpen && !confirmMalicious && (
-        <div className="asset-vt-panel">
-          <div className="asset-vt-info">
-            {isMalicious ? <ShieldAlert size={14} /> : <AlertTriangle size={14} />}
-            <span>
-              {isMalicious
-                ? `VirusTotal reportó ${result.malicious} detección(es) maliciosa(s) (${formatModeLabel(result.scan_mode)}).`
-                : `VirusTotal marcó ${result.suspicious} motor(es) como sospechoso(s) (${formatModeLabel(result.scan_mode)}).`}
-            </span>
+      {/* Quick link when suspicious or malicious */}
+      {result &&
+        (isMalicious || isSuspicious) &&
+        !detailsOpen &&
+        !confirmMalicious && (
+          <div className="asset-vt-panel">
+            <div className="asset-vt-info">
+              {isMalicious ? (
+                <ShieldAlert size={14} />
+              ) : (
+                <AlertTriangle size={14} />
+              )}
+              <span>
+                {isMalicious
+                  ? result.malicious === 1
+                    ? t("asset.vtMaliciousSummaryOne", {
+                        mode: formatModeLabel(result.scan_mode),
+                      })
+                    : t("asset.vtMaliciousSummaryMany", {
+                        count: result.malicious,
+                        mode: formatModeLabel(result.scan_mode),
+                      })
+                  : result.suspicious === 1
+                    ? t("asset.vtSuspiciousSummaryOne", {
+                        mode: formatModeLabel(result.scan_mode),
+                      })
+                    : t("asset.vtSuspiciousSummaryMany", {
+                        count: result.suspicious,
+                        mode: formatModeLabel(result.scan_mode),
+                      })}
+              </span>
+            </div>
+            <div className="asset-vt-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenExternal(result.permalink)}
+              >
+                <ExternalLink size={13} />
+                {t("asset.vtViewReport")}
+              </button>
+            </div>
           </div>
-          <div className="asset-vt-actions">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => onOpenExternal(result.permalink)}
-            >
-              <ExternalLink size={13} />
-              Ver reporte
-            </button>
-          </div>
-        </div>
-      )}
+        )}
 
-      {/* Confirmación rápida antes de descargar un archivo marcado como malicioso */}
+      {/* Quick confirmation before downloading a malicious file */}
       {isMalicious && result && confirmMalicious && (
         <div className="asset-vt-panel asset-vt-confirm" role="alert">
           <div className="asset-vt-info">
             <ShieldAlert size={14} />
             <span>
-              Este archivo tiene <strong>{result.malicious}</strong> detección(es)
-              en VirusTotal. ¿Seguro que quieres descargarlo?
+              {result.malicious === 1
+                ? t("asset.vtConfirmMaliciousOne")
+                : t("asset.vtConfirmMaliciousMany", {
+                    count: result.malicious,
+                  })}
             </span>
           </div>
           <div className="asset-vt-actions">
@@ -339,14 +372,14 @@ export function AssetRow({
               onClick={() => onOpenExternal(result.permalink)}
             >
               <ExternalLink size={13} />
-              Ver reporte
+              {t("asset.vtViewReport")}
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => setConfirmMalicious(false)}
             >
-              Cancelar
+              {t("common.cancel")}
             </button>
             <button
               type="button"
@@ -356,21 +389,18 @@ export function AssetRow({
                 onDownload(asset);
               }}
             >
-              Descargar igualmente
+              {t("asset.vtDownloadAnyway")}
             </button>
           </div>
         </div>
       )}
 
-      {/* Pendiente en cola de VirusTotal */}
+      {/* Queued / pending */}
       {isPending && result && (
         <div className="asset-vt-panel" role="status">
           <div className="asset-vt-info">
             <Clock size={14} />
-            <span>
-              El análisis sigue en cola en VirusTotal. Puedes reintentar en unos
-              segundos o abrir el reporte en el navegador.
-            </span>
+            <span>{t("asset.vtPendingDesc")}</span>
           </div>
           <div className="asset-vt-actions">
             <button
@@ -379,7 +409,7 @@ export function AssetRow({
               onClick={() => onScan(asset)}
             >
               <RotateCw size={13} />
-              Reintentar
+              {t("common.retry")}
             </button>
             <button
               type="button"
@@ -387,7 +417,7 @@ export function AssetRow({
               onClick={() => onOpenExternal(result.permalink)}
             >
               <ExternalLink size={13} />
-              Abrir reporte
+              {t("asset.vtOpenReport")}
             </button>
           </div>
         </div>
@@ -407,7 +437,7 @@ export function AssetRow({
               onClick={() => onScan(asset)}
             >
               <RotateCw size={13} />
-              Reintentar
+              {t("common.retry")}
             </button>
             <button
               type="button"
@@ -415,13 +445,13 @@ export function AssetRow({
               onClick={() => onOpenExternal(fallbackWebUrl)}
             >
               <ExternalLink size={13} />
-              Abrir en web
+              {t("asset.vtOpenWeb")}
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-icon btn-sm"
               onClick={() => onDismissScan(asset.downloadUrl)}
-              aria-label="Cerrar aviso"
+              aria-label={t("asset.dismissAria")}
             >
               <X size={13} />
             </button>
@@ -429,7 +459,7 @@ export function AssetRow({
         </div>
       )}
 
-      {/* Otros errores (API key inválida, red, etc.) */}
+      {/* Other errors */}
       {scanState.kind === "error" && (
         <div className="asset-vt-panel" role="alert">
           <div className="asset-vt-info">
@@ -444,7 +474,7 @@ export function AssetRow({
                 onClick={onOpenSettings}
               >
                 <Settings size={13} />
-                Ir a Ajustes
+                {t("asset.goToSettings")}
               </button>
             )}
             <button
@@ -453,7 +483,7 @@ export function AssetRow({
               onClick={() => onScan(asset)}
             >
               <RotateCw size={13} />
-              Reintentar
+              {t("common.retry")}
             </button>
             <button
               type="button"
@@ -461,13 +491,13 @@ export function AssetRow({
               onClick={() => onOpenExternal(fallbackWebUrl)}
             >
               <ExternalLink size={13} />
-              Abrir en web
+              {t("asset.vtOpenWeb")}
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-icon btn-sm"
               onClick={() => onDismissScan(asset.downloadUrl)}
-              aria-label="Cerrar aviso"
+              aria-label={t("asset.dismissAria")}
             >
               <X size={13} />
             </button>

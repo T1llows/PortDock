@@ -17,8 +17,8 @@ use crate::providers::{
     ReadmeInfo, ReleaseInfo,
 };
 use crate::storage::{
-    clamp_check_interval, compute_has_update, AppSettings, AppStore, AppearanceSettings, Storage,
-    TrackedRepo,
+    clamp_check_interval, compute_has_update, effective_language, normalize_language, AppSettings,
+    AppStore, AppearanceSettings, Storage, TrackedRepo,
 };
 use crate::virustotal::{
     self, VirusTotalCache, VirusTotalError, VirusTotalScanResult, VirusTotalScanStatus,
@@ -609,6 +609,7 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 
 #[tauri::command]
 pub fn save_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
@@ -636,6 +637,8 @@ pub fn save_settings(
         notifications_enabled: settings.notifications_enabled,
         // Appearance is persisted only through `save_appearance`.
         appearance: AppearanceSettings::default(),
+        language: normalize_language(settings.language.as_deref()),
+        language_onboarding_completed: settings.language_onboarding_completed,
     };
 
     let mut store = state
@@ -650,9 +653,35 @@ pub fn save_settings(
     state.storage.save(&store)?;
     drop(store);
 
+    crate::background::update_tray_language(
+        &app,
+        effective_language(normalized.language.as_deref()),
+    );
     state.settings_changed.notify_one();
 
     Ok(normalized)
+}
+
+#[tauri::command]
+pub fn set_language(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    language: String,
+) -> Result<String, String> {
+    let lang = normalize_language(Some(&language))
+        .ok_or_else(|| format!("Idioma no soportado: {language}"))?;
+
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    store.settings.language = Some(lang.clone());
+    state.storage.save(&store)?;
+    drop(store);
+
+    crate::background::update_tray_language(&app, &lang);
+
+    Ok(lang)
 }
 
 #[tauri::command]

@@ -1,5 +1,6 @@
 import { Archive, RefreshCw, X } from "lucide-react";
 import { useExitTransition } from "../hooks/useExitTransition";
+import { useI18n } from "../i18n";
 import type { InstallStrategy } from "../types";
 
 interface InstallConflictModalProps {
@@ -21,6 +22,7 @@ export function InstallConflictModal({
   onSelect,
   onClose,
 }: InstallConflictModalProps) {
+  const { t } = useI18n();
   const { closing, requestClose } = useExitTransition(onClose);
 
   return (
@@ -31,20 +33,22 @@ export function InstallConflictModal({
     >
       <div className="modal modal-wide">
         <div className="modal-header">
-          <h2>Instalación existente detectada</h2>
+          <h2>{t("conflict.title")}</h2>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
             onClick={() => requestClose()}
-            aria-label="Cerrar"
+            aria-label={t("common.close")}
           >
             <X size={16} />
           </button>
         </div>
 
         <p className="settings-description">
-          Ya existe una versión instalada de <strong>{repoAlias}</strong>
-          {currentVersion ? ` (${currentVersion})` : ""} antes de instalar{" "}
+          {t("conflict.introBefore")}
+          <strong>{repoAlias}</strong>
+          {currentVersion ? ` (${currentVersion})` : ""}
+          {t("conflict.introBeforeInstall")}
           <strong>{releaseTag}</strong> (<code>{assetName}</code>).
         </p>
 
@@ -60,11 +64,8 @@ export function InstallConflictModal({
           >
             <RefreshCw size={18} />
             <div>
-              <strong>Reemplazar versión anterior</strong>
-              <span>
-                Sobrescribe los archivos en la carpeta actual manteniendo los
-                que no se reemplacen.
-              </span>
+              <strong>{t("conflict.replaceTitle")}</strong>
+              <span>{t("conflict.replaceDesc")}</span>
             </div>
           </button>
 
@@ -75,11 +76,11 @@ export function InstallConflictModal({
           >
             <Archive size={18} />
             <div>
-              <strong>Guardar backup e instalación limpia</strong>
+              <strong>{t("conflict.backupTitle")}</strong>
               <span>
-                Mueve la versión previa a{" "}
-                <code>_backups/&lt;repo&gt;_&lt;version&gt;_&lt;fecha&gt;/</code>{" "}
-                y extrae la nueva en una carpeta limpia.
+                {t("conflict.backupDescBefore")}
+                <code>_backups/&lt;repo&gt;_&lt;version&gt;_&lt;date&gt;/</code>
+                {t("conflict.backupDescAfter")}
               </span>
             </div>
           </button>
@@ -91,7 +92,7 @@ export function InstallConflictModal({
             className="btn btn-secondary"
             onClick={() => requestClose()}
           >
-            Cancelar
+            {t("common.cancel")}
           </button>
         </div>
       </div>

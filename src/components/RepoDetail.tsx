@@ -18,6 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api/tauri";
+import { useI18n, type TranslationKey } from "../i18n";
+import { localizeBackendError, localizeVirusTotalError } from "../i18n/errors";
 import type {
   AssetInfo,
   DownloadProgressEvent,
@@ -62,47 +64,14 @@ interface RepoDetailProps {
   onOpenSettings: () => void;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  const idx = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    units.length - 1,
-  );
-  const value = bytes / Math.pow(1024, idx);
-  return `${value.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
-}
-
-function formatMb(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatDate(iso: string | null): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("es-ES", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
-
-function getStageLabel(stage: DownloadProgressEvent["stage"]): string {
-  switch (stage) {
-    case "downloading":
-      return "Descargando";
-    case "backingUp":
-      return "Guardando backup";
-    case "extracting":
-      return "Descomprimiendo";
-    case "completed":
-      return "Completado";
-    case "cancelled":
-      return "Cancelado";
-    case "error":
-      return "Error";
-  }
-}
+const STAGE_KEYS: Record<DownloadProgressEvent["stage"], TranslationKey> = {
+  downloading: "detail.stage.downloading",
+  backingUp: "detail.stage.backingUp",
+  extracting: "detail.stage.extracting",
+  completed: "detail.stage.completed",
+  cancelled: "detail.stage.cancelled",
+  error: "detail.stage.error",
+};
 
 function normalizeVersion(v: string | null | undefined): string {
   return (v ?? "").trim().replace(/^v/, "");
@@ -149,6 +118,7 @@ export function RepoDetail({
   hasVirusTotalApiKey,
   onOpenSettings,
 }: RepoDetailProps) {
+  const { t, formatDate, formatBytes, formatMb } = useI18n();
   const [activeTab, setActiveTab] = useState<DetailTab>("release");
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(
     null,
@@ -185,15 +155,13 @@ export function RepoDetail({
         if (cancelled) return;
         onRepoUpdated(res.repo);
         if (res.fromCache) {
-          setReadmeStatus("Cargado desde caché local.");
+          setReadmeStatus(t("detail.readmeFromCache"));
         }
       })
       .catch((err) => {
         if (cancelled) return;
         setReadmeError(
-          typeof err === "string"
-            ? err
-            : "No se pudo obtener el README del repositorio.",
+          localizeBackendError(err, t, "detail.readmeLoadError"),
         );
       })
       .finally(() => {
@@ -203,7 +171,7 @@ export function RepoDetail({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, repo.id, repo.cachedReadme, repo.readmeMissing, onRepoUpdated]);
+  }, [activeTab, repo.id, repo.cachedReadme, repo.readmeMissing, onRepoUpdated, t]);
 
   async function handleRefreshReadme() {
     setReadmeLoading(true);
@@ -213,17 +181,15 @@ export function RepoDetail({
       const res = await api.fetchRepoReadme(repo.id, true);
       onRepoUpdated(res.repo);
       if (res.notModified) {
-        setReadmeStatus("Sin cambios (304 Not Modified — caché ETag).");
+        setReadmeStatus(t("detail.readmeNotModified"));
       } else if (res.readme) {
-        setReadmeStatus("README actualizado y guardado en caché local.");
+        setReadmeStatus(t("detail.readmeRefreshed"));
       } else {
-        setReadmeStatus("Este repositorio no tiene README.");
+        setReadmeStatus(t("detail.readmeMissingShort"));
       }
     } catch (err) {
       setReadmeError(
-        typeof err === "string"
-          ? err
-          : "No se pudo actualizar el README del repositorio.",
+        localizeBackendError(err, t, "detail.readmeRefreshError"),
       );
     } finally {
       setReadmeLoading(false);
@@ -273,9 +239,7 @@ export function RepoDetail({
             ...prev,
             [asset.downloadUrl]: {
               kind: "rate_limited",
-              message:
-                vtErr.message ||
-                "Límite de la API gratuita de VirusTotal (4 req/min) alcanzado. Espera unos segundos.",
+              message: localizeVirusTotalError(vtErr.code, vtErr.message, t),
             },
           }));
           return;
@@ -285,8 +249,7 @@ export function RepoDetail({
           [asset.downloadUrl]: {
             kind: "error",
             code: vtErr.code,
-            message:
-              vtErr.message || "No se pudo completar el análisis en VirusTotal.",
+            message: localizeVirusTotalError(vtErr.code, vtErr.message, t),
           },
         }));
         return;
@@ -296,10 +259,7 @@ export function RepoDetail({
         ...prev,
         [asset.downloadUrl]: {
           kind: "error",
-          message:
-            typeof vtErr === "string"
-              ? vtErr
-              : "No se pudo completar el análisis en VirusTotal.",
+          message: localizeBackendError(vtErr, t, "asset.vtErrorFallback"),
         },
       }));
     }
@@ -341,11 +301,9 @@ export function RepoDetail({
   const providerInfo = getProviderDisplayInfo(repo);
   const repoWebUrl = getRepoWebUrl(repo);
   const readmeRawRoot = getRawRepoRootUrl(repo, readme?.downloadUrl);
-  const readmeRawBase =
-    getDirectoryUrl(readme?.downloadUrl) ?? readmeRawRoot;
+  const readmeRawBase = getDirectoryUrl(readme?.downloadUrl) ?? readmeRawRoot;
   const readmeHtmlRoot = getHtmlRepoRootUrl(repo, readme?.htmlUrl);
-  const readmeHtmlBase =
-    getDirectoryUrl(readme?.htmlUrl) ?? readmeHtmlRoot;
+  const readmeHtmlBase = getDirectoryUrl(readme?.htmlUrl) ?? readmeHtmlRoot;
   const releaseMarkdownUrls = activeRelease
     ? getReleaseMarkdownUrls(repo, activeRelease.tagName)
     : null;
@@ -360,9 +318,7 @@ export function RepoDetail({
               {providerInfo.fullLabel}
             </span>
             {repo.hasUpdate && (
-              <span className="badge badge-update">
-                Nueva actualización
-              </span>
+              <span className="badge badge-update">{t("detail.newUpdate")}</span>
             )}
           </div>
           <p className="detail-slug">
@@ -378,15 +334,15 @@ export function RepoDetail({
             title={repoWebUrl}
           >
             <ExternalLink size={15} />
-            Abrir en web
+            {t("detail.openWeb")}
           </button>
 
           <button
             type="button"
             className="btn btn-secondary btn-icon"
             onClick={() => onEditRepo(repo)}
-            title="Editar repositorio"
-            aria-label="Editar repositorio"
+            title={t("detail.editRepo")}
+            aria-label={t("detail.editRepo")}
           >
             <Pencil size={15} />
           </button>
@@ -395,10 +351,10 @@ export function RepoDetail({
             type="button"
             className="btn btn-secondary"
             onClick={() => onOpenFolder(repo.id)}
-            title={repo.installPath ?? "Abrir carpeta de instalación"}
+            title={repo.installPath ?? t("detail.openFolderDefaultTitle")}
           >
             <FolderOpen size={15} />
-            Abrir carpeta
+            {t("detail.openFolder")}
           </button>
 
           <button
@@ -407,12 +363,12 @@ export function RepoDetail({
             onClick={() => onLaunchPort(repo)}
             title={
               repo.executablePath
-                ? `Ejecutar ${repo.executablePath}`
-                : "Elegir ejecutable y lanzar port"
+                ? t("detail.launchExecTitle", { path: repo.executablePath })
+                : t("detail.launchPickTitle")
             }
           >
             <Play size={15} />
-            Ejecutar Port
+            {t("detail.launchPort")}
           </button>
 
           {repo.executablePath && (
@@ -420,8 +376,8 @@ export function RepoDetail({
               type="button"
               className="btn btn-secondary btn-icon"
               onClick={() => onConfigureExecutable(repo)}
-              title="Cambiar ejecutable principal"
-              aria-label="Cambiar ejecutable principal"
+              title={t("detail.changeExecutable")}
+              aria-label={t("detail.changeExecutable")}
             >
               <SlidersHorizontal size={15} />
             </button>
@@ -434,14 +390,14 @@ export function RepoDetail({
             disabled={isChecking}
           >
             <RefreshCw size={15} className={isChecking ? "spin" : ""} />
-            {isChecking ? "Consultando..." : "Buscar actualizaciones"}
+            {isChecking ? t("detail.checking") : t("detail.checkUpdates")}
           </button>
           <button
             type="button"
             className="btn btn-danger btn-icon"
             onClick={() => onRemoveRepo(repo.id)}
-            title="Eliminar repositorio"
-            aria-label="Eliminar repositorio"
+            title={t("detail.removeRepo")}
+            aria-label={t("detail.removeRepo")}
           >
             <Trash2 size={15} />
           </button>
@@ -450,19 +406,19 @@ export function RepoDetail({
 
       <div className="version-summary">
         <div className="stat-card">
-          <span className="stat-label">Versión instalada</span>
+          <span className="stat-label">{t("detail.installedVersion")}</span>
           <strong className="stat-value">
-            {repo.installedVersion ?? "No definida"}
+            {repo.installedVersion ?? t("detail.notDefined")}
           </strong>
         </div>
         <div className="stat-card">
-          <span className="stat-label">Última versión</span>
+          <span className="stat-label">{t("detail.latestVersion")}</span>
           <strong className="stat-value">
-            {repo.latestVersion ?? "Sin consultar"}
+            {repo.latestVersion ?? t("detail.notChecked")}
           </strong>
         </div>
         <div className="stat-card">
-          <span className="stat-label">Última comprobación</span>
+          <span className="stat-label">{t("detail.lastChecked")}</span>
           <strong className="stat-value stat-small">
             {formatDate(repo.lastCheckedAt)}
           </strong>
@@ -481,7 +437,7 @@ export function RepoDetail({
                 </span>
               )}
               <strong>
-                {getStageLabel(activeDownload.stage)}: {activeDownload.assetName}
+                {t(STAGE_KEYS[activeDownload.stage])}: {activeDownload.assetName}
               </strong>
               <span className="badge badge-tag">
                 {activeDownload.releaseTag}
@@ -494,7 +450,7 @@ export function RepoDetail({
                 onClick={() => onCancelDownload(activeDownload.downloadId)}
               >
                 <X size={14} />
-                Cancelar
+                {t("common.cancel")}
               </button>
             )}
           </div>
@@ -533,14 +489,14 @@ export function RepoDetail({
       {statusMessage && <p className="alert alert-info">{statusMessage}</p>}
       {errorMessage && <p className="alert alert-error">{errorMessage}</p>}
 
-      <nav className="detail-tabs" aria-label="Secciones del repositorio">
+      <nav className="detail-tabs" aria-label={t("detail.tabsAria")}>
         <button
           type="button"
           className={`tab-btn ${activeTab === "release" ? "active" : ""}`}
           onClick={() => setActiveTab("release")}
         >
           <Package size={15} />
-          Release actual y descargas
+          {t("detail.tabRelease")}
         </button>
         <button
           type="button"
@@ -548,7 +504,7 @@ export function RepoDetail({
           onClick={() => setActiveTab("readme")}
         >
           <BookOpen size={15} />
-          README
+          {t("detail.tabReadme")}
         </button>
         <button
           type="button"
@@ -556,27 +512,27 @@ export function RepoDetail({
           onClick={() => setActiveTab("history")}
         >
           <History size={15} />
-          Historial de releases
+          {t("detail.tabHistory")}
           <span className="tab-count">{repo.cachedReleases.length}</span>
         </button>
       </nav>
 
-      {/* TAB 1: Release actual (o seleccionada) y descargas */}
+      {/* TAB 1: Current or selected release and downloads */}
       {activeTab === "release" && (
         <div className="tab-panel">
           {!activeRelease ? (
             <div className="empty-state">
               <Package size={28} />
               <p>
-                {repo.lastCheckedAt
-                  ? "Este repositorio no tiene releases publicadas todavía."
-                  : (
-                    <>
-                      Aún no hay releases cacheadas para este repositorio. Pulsa{" "}
-                      <strong>Buscar actualizaciones</strong> para consultar la
-                      API.
-                    </>
-                  )}
+                {repo.lastCheckedAt ? (
+                  t("detail.noPublishedReleases")
+                ) : (
+                  <>
+                    {t("detail.noCachedReleasesBefore")}
+                    <strong>{t("detail.checkUpdates")}</strong>
+                    {t("detail.noCachedReleasesAfter")}
+                  </>
+                )}
               </p>
             </div>
           ) : (
@@ -584,7 +540,7 @@ export function RepoDetail({
               {isViewingHistorical && (
                 <div className="history-banner">
                   <span>
-                    Viendo una versión anterior:{" "}
+                    {t("detail.viewingOlderVersion")}{" "}
                     <strong>{activeRelease.tagName}</strong>
                   </span>
                   <button
@@ -593,7 +549,9 @@ export function RepoDetail({
                     onClick={() => setSelectedReleaseId(null)}
                   >
                     <ArrowLeft size={13} />
-                    Volver a la más reciente ({defaultRelease?.tagName})
+                    {t("detail.backToLatest", {
+                      version: defaultRelease?.tagName ?? "",
+                    })}
                   </button>
                 </div>
               )}
@@ -606,22 +564,30 @@ export function RepoDetail({
                       {activeRelease.tagName}
                     </span>
                     {defaultRelease?.id === activeRelease.id && (
-                      <span className="badge badge-latest">Más reciente</span>
+                      <span className="badge badge-latest">
+                        {t("detail.badgeLatest")}
+                      </span>
                     )}
                     {activeRelease.prerelease && (
                       <span className="badge badge-prerelease">
-                        Pre-release
+                        {t("detail.badgePrerelease")}
                       </span>
                     )}
                     {activeRelease.draft && (
-                      <span className="badge badge-prerelease">Draft</span>
+                      <span className="badge badge-prerelease">
+                        {t("detail.badgeDraft")}
+                      </span>
                     )}
                     {activeIsInstalled && (
-                      <span className="badge badge-installed">Instalada</span>
+                      <span className="badge badge-installed">
+                        {t("detail.badgeInstalled")}
+                      </span>
                     )}
                   </div>
                   <span className="release-date">
-                    Publicado: {formatDate(activeRelease.publishedAt)}
+                    {t("detail.published", {
+                      date: formatDate(activeRelease.publishedAt),
+                    })}
                   </span>
                 </div>
 
@@ -638,8 +604,8 @@ export function RepoDetail({
                   >
                     <Check size={14} />
                     {activeIsInstalled
-                      ? "Quitar instalada"
-                      : "Marcar como instalada"}
+                      ? t("detail.removeInstalled")
+                      : t("detail.markAsInstalled")}
                   </button>
                   <button
                     type="button"
@@ -647,17 +613,21 @@ export function RepoDetail({
                     onClick={() => handleOpenExternal(activeRelease.htmlUrl)}
                   >
                     <ExternalLink size={14} />
-                    Ver en {providerInfo.label}
+                    {t("detail.viewOnProvider", {
+                      provider: providerInfo.label,
+                    })}
                   </button>
                 </div>
               </div>
 
               <div className="assets-block assets-featured">
-                <h3>Descargas ({activeRelease.assets.length})</h3>
+                <h3>
+                  {t("detail.downloadsTitle", {
+                    count: activeRelease.assets.length,
+                  })}
+                </h3>
                 {activeRelease.assets.length === 0 ? (
-                  <p className="assets-empty">
-                    Esta release no incluye archivos adjuntos descargables.
-                  </p>
+                  <p className="assets-empty">{t("detail.noAssets")}</p>
                 ) : (
                   <ul className="assets-list">
                     {activeRelease.assets.map((asset) => (
@@ -684,7 +654,7 @@ export function RepoDetail({
               </div>
 
               <div className="release-notes-section">
-                <h3>Notas de la versión</h3>
+                <h3>{t("detail.releaseNotesTitle")}</h3>
                 {activeRelease.body && activeRelease.body.trim().length > 0 ? (
                   <div className="markdown-surface">
                     <MarkdownViewer
@@ -696,9 +666,7 @@ export function RepoDetail({
                     />
                   </div>
                 ) : (
-                  <p className="assets-empty">
-                    Esta release no incluye notas de cambios.
-                  </p>
+                  <p className="assets-empty">{t("detail.noReleaseNotes")}</p>
                 )}
               </div>
             </article>
@@ -706,7 +674,7 @@ export function RepoDetail({
         </div>
       )}
 
-      {/* TAB 2: README del repositorio */}
+      {/* TAB 2: Repository README */}
       {activeTab === "readme" && (
         <div className="tab-panel">
           <div className="readme-toolbar">
@@ -715,7 +683,9 @@ export function RepoDetail({
               <strong>{readme?.path ?? "README"}</strong>
               {repo.readmeFetchedAt && (
                 <span className="release-date">
-                  Actualizado: {formatDate(repo.readmeFetchedAt)}
+                  {t("detail.readmeUpdated", {
+                    date: formatDate(repo.readmeFetchedAt),
+                  })}
                 </span>
               )}
             </div>
@@ -727,7 +697,9 @@ export function RepoDetail({
                   onClick={() => handleOpenExternal(readme.htmlUrl)}
                 >
                   <ExternalLink size={14} />
-                  Abrir en {providerInfo.label}
+                  {t("detail.openOnProvider", {
+                    provider: providerInfo.label,
+                  })}
                 </button>
               )}
               <button
@@ -740,7 +712,9 @@ export function RepoDetail({
                   size={14}
                   className={readmeLoading ? "spin" : ""}
                 />
-                {readmeLoading ? "Actualizando..." : "Actualizar README"}
+                {readmeLoading
+                  ? t("detail.updatingReadme")
+                  : t("detail.refreshReadme")}
               </button>
             </div>
           </div>
@@ -751,15 +725,15 @@ export function RepoDetail({
           {readmeLoading && !readme ? (
             <div className="empty-state">
               <Loader2 size={28} className="spin" />
-              <p>Cargando README del repositorio...</p>
+              <p>{t("detail.readmeLoading")}</p>
             </div>
           ) : repo.readmeMissing || !readme ? (
             <div className="empty-state">
               <BookOpen size={28} />
               <p>
                 {repo.readmeMissing
-                  ? "Este repositorio no tiene un archivo README disponible."
-                  : "No se pudo cargar el README en este momento."}
+                  ? t("detail.readmeMissingLong")
+                  : t("detail.readmeUnavailable")}
               </p>
               <button
                 type="button"
@@ -768,7 +742,7 @@ export function RepoDetail({
                 disabled={readmeLoading}
               >
                 <RefreshCw size={14} />
-                Reintentar
+                {t("common.retry")}
               </button>
             </div>
           ) : (
@@ -785,22 +759,22 @@ export function RepoDetail({
         </div>
       )}
 
-      {/* TAB 3: Historial de releases */}
+      {/* TAB 3: Release history */}
       {activeTab === "history" && (
         <div className="tab-panel">
           {repo.cachedReleases.length === 0 ? (
             <div className="empty-state">
               <History size={28} />
               <p>
-                {repo.lastCheckedAt
-                  ? "Este repositorio no tiene releases en su historial."
-                  : (
-                    <>
-                      Aún no hay releases cacheadas. Pulsa{" "}
-                      <strong>Buscar actualizaciones</strong> para consultar el
-                      historial.
-                    </>
-                  )}
+                {repo.lastCheckedAt ? (
+                  t("detail.historyEmptyChecked")
+                ) : (
+                  <>
+                    {t("detail.historyEmptyUncheckedBefore")}
+                    <strong>{t("detail.checkUpdates")}</strong>
+                    {t("detail.historyEmptyUncheckedAfter")}
+                  </>
+                )}
               </p>
             </div>
           ) : (
@@ -828,28 +802,35 @@ export function RepoDetail({
                           </span>
                           {isLatest && (
                             <span className="badge badge-latest">
-                              Más reciente
+                              {t("detail.badgeLatest")}
                             </span>
                           )}
                           {release.prerelease && (
                             <span className="badge badge-prerelease">
-                              Pre-release
+                              {t("detail.badgePrerelease")}
                             </span>
                           )}
                           {release.draft && (
                             <span className="badge badge-prerelease">
-                              Draft
+                              {t("detail.badgeDraft")}
                             </span>
                           )}
                           {isInstalled && (
                             <span className="badge badge-installed">
-                              Instalada
+                              {t("detail.badgeInstalled")}
                             </span>
                           )}
                         </div>
                         <span className="release-date">
-                          Publicado: {formatDate(release.publishedAt)} ·{" "}
-                          {release.assets.length} archivo(s)
+                          {t("detail.published", {
+                            date: formatDate(release.publishedAt),
+                          })}{" "}
+                          ·{" "}
+                          {release.assets.length === 1
+                            ? t("detail.assetsCountOne")
+                            : t("detail.assetsCountMany", {
+                                count: release.assets.length,
+                              })}
                         </span>
                       </div>
 
@@ -863,15 +844,15 @@ export function RepoDetail({
                           }}
                         >
                           <Package size={13} />
-                          Ver notas y descargas
+                          {t("detail.viewNotesAndDownloads")}
                         </button>
                         {isInstalled ? (
                           <span
                             className="badge badge-installed-active"
-                            title="Esta versión está marcada como instalada"
+                            title={t("detail.installedBadgeTitle")}
                           >
                             <Check size={13} />
-                            Instalada
+                            {t("detail.badgeInstalled")}
                           </span>
                         ) : (
                           <button
@@ -881,15 +862,19 @@ export function RepoDetail({
                               onSetInstalledVersion(repo.id, release.tagName)
                             }
                           >
-                            Marcar instalada
+                            {t("detail.markInstalled")}
                           </button>
                         )}
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
                           onClick={() => handleOpenExternal(release.htmlUrl)}
-                          title={`Abrir release en ${providerInfo.label}`}
-                          aria-label={`Abrir release en ${providerInfo.label}`}
+                          title={t("detail.openReleaseOnProvider", {
+                            provider: providerInfo.label,
+                          })}
+                          aria-label={t("detail.openReleaseOnProvider", {
+                            provider: providerInfo.label,
+                          })}
                         >
                           <ExternalLink size={14} />
                         </button>

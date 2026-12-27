@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FolderOpen, Play, Save, X } from "lucide-react";
 import { api } from "../api/tauri";
 import { useExitTransition } from "../hooks/useExitTransition";
+import { useI18n } from "../i18n";
 
 interface SelectExecutableModalProps {
   repoId: string;
@@ -22,6 +23,7 @@ export function SelectExecutableModal({
   onSave,
   onClose,
 }: SelectExecutableModalProps) {
+  const { t } = useI18n();
   const { closing, requestClose } = useExitTransition(onClose);
   const [candidates, setCandidates] = useState<string[]>([]);
   const [selected, setSelected] = useState(currentExecutable ?? "");
@@ -43,11 +45,7 @@ export function SelectExecutableModal({
         }
       } catch (err) {
         if (!active) return;
-        setError(
-          typeof err === "string"
-            ? err
-            : "No se pudieron buscar ejecutables en la carpeta.",
-        );
+        setError(typeof err === "string" ? err : t("exec.listError"));
       } finally {
         if (active) setLoading(false);
       }
@@ -56,7 +54,7 @@ export function SelectExecutableModal({
     return () => {
       active = false;
     };
-  }, [repoId, currentExecutable]);
+  }, [repoId, currentExecutable, t]);
 
   async function handleBrowse() {
     try {
@@ -68,17 +66,13 @@ export function SelectExecutableModal({
         }
       }
     } catch (err) {
-      setError(
-        typeof err === "string"
-          ? err
-          : "No se pudo abrir el selector de archivos.",
-      );
+      setError(typeof err === "string" ? err : t("exec.pickError"));
     }
   }
 
   async function handleConfirm() {
     if (!selected.trim()) {
-      setError("Selecciona un ejecutable principal.");
+      setError(t("exec.missingSelection"));
       return;
     }
     setSaving(true);
@@ -86,9 +80,7 @@ export function SelectExecutableModal({
     try {
       await onSave(selected.trim(), launchAfterSave);
     } catch (err) {
-      setError(
-        typeof err === "string" ? err : "No se pudo guardar el ejecutable.",
-      );
+      setError(typeof err === "string" ? err : t("exec.saveError"));
     } finally {
       setSaving(false);
     }
@@ -102,20 +94,21 @@ export function SelectExecutableModal({
     >
       <div className="modal modal-wide">
         <div className="modal-header">
-          <h2>Ejecutable principal — {repoAlias}</h2>
+          <h2>{t("exec.title", { alias: repoAlias })}</h2>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
             onClick={() => requestClose()}
-            aria-label="Cerrar"
+            aria-label={t("common.close")}
           >
             <X size={16} />
           </button>
         </div>
 
         <p className="settings-description">
-          Elige el ejecutable que se lanzará al pulsar{" "}
-          <strong>Ejecutar Port</strong>. Se recordará para futuras ejecuciones.
+          {t("exec.introBefore")}
+          <strong>{t("exec.introStrong")}</strong>
+          {t("exec.introAfter")}
         </p>
 
         <div className="exec-toolbar">
@@ -125,16 +118,17 @@ export function SelectExecutableModal({
             onClick={() => void handleBrowse()}
           >
             <FolderOpen size={14} />
-            Examinar archivo...
+            {t("exec.browseFile")}
           </button>
         </div>
 
         {loading ? (
-          <p className="field-hint">Buscando ejecutables en la carpeta...</p>
+          <p className="field-hint">{t("exec.loading")}</p>
         ) : candidates.length === 0 ? (
           <p className="field-hint">
-            No se detectaron ejecutables automáticamente. Usa{" "}
-            <strong>Examinar archivo...</strong> para seleccionarlo manualmente.
+            {t("exec.emptyBefore")}
+            <strong>{t("exec.emptyStrong")}</strong>
+            {t("exec.emptyAfter")}
           </p>
         ) : (
           <div className="exec-list">
@@ -163,7 +157,7 @@ export function SelectExecutableModal({
             className="btn btn-secondary"
             onClick={() => requestClose()}
           >
-            Cancelar
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -173,10 +167,10 @@ export function SelectExecutableModal({
           >
             {launchAfterSave ? <Play size={14} /> : <Save size={14} />}
             {saving
-              ? "Guardando..."
+              ? t("common.saving")
               : launchAfterSave
-                ? "Guardar y ejecutar"
-                : "Guardar ejecutable"}
+                ? t("exec.saveAndLaunch")
+                : t("exec.saveExecutable")}
           </button>
         </div>
       </div>

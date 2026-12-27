@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { useExitTransition } from "../hooks/useExitTransition";
+import { useI18n } from "../i18n";
+import { localizeBackendError } from "../i18n/errors";
 import type { TrackedRepo } from "../types";
 import {
   PROVIDER_PRESET_OPTIONS,
@@ -26,6 +28,7 @@ export function AddRepoModal({
   onClose,
   onSubmit,
 }: AddRepoModalProps) {
+  const { t } = useI18n();
   const { closing, requestClose } = useExitTransition(onClose);
   const isEditing = initialRepo !== null;
 
@@ -46,6 +49,12 @@ export function AddRepoModal({
 
   const presetOption = getPresetOption(preset);
 
+  function getProviderOptionLabel(id: ProviderPreset, fallback: string): string {
+    if (id === "gitea-custom") return t("repoModal.providerGiteaCustom");
+    if (id === "gitlab-custom") return t("repoModal.providerGitlabCustom");
+    return fallback;
+  }
+
   function handleRepoInputChange(value: string) {
     const parsed = parsePastedRepoUrl(value, preset);
     if (parsed) {
@@ -61,7 +70,6 @@ export function AddRepoModal({
     setPreset(nextPreset);
     const nextOption = getPresetOption(nextPreset);
     if (nextOption.isCustom) {
-      // Keep an existing custom URL if switching between custom Gitea and custom GitLab.
       if (!presetOption.isCustom) {
         setBaseUrl("");
       }
@@ -73,7 +81,7 @@ export function AddRepoModal({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!input.trim()) {
-      setError("Ingresa 'owner/repo' o la URL completa del repositorio.");
+      setError(t("repoModal.errorMissingInput"));
       return;
     }
 
@@ -82,7 +90,7 @@ export function AddRepoModal({
       : presetOption.defaultBaseUrl;
 
     if (presetOption.isCustom && !effectiveBaseUrl) {
-      setError("Ingresa la URL base del servidor (ej: https://git.ejemplo.com).");
+      setError(t("repoModal.errorMissingBaseUrl"));
       return;
     }
 
@@ -98,11 +106,11 @@ export function AddRepoModal({
       requestClose();
     } catch (err) {
       setError(
-        typeof err === "string"
-          ? err
-          : isEditing
-            ? "No se pudo actualizar el repositorio."
-            : "No se pudo agregar el repositorio.",
+        localizeBackendError(
+          err,
+          t,
+          isEditing ? "repoModal.errorUpdate" : "repoModal.errorAdd",
+        ),
       );
     } finally {
       setSubmitting(false);
@@ -117,12 +125,12 @@ export function AddRepoModal({
     >
       <div className="modal">
         <div className="modal-header">
-          <h2>{isEditing ? "Editar repositorio" : "Agregar repositorio"}</h2>
+          <h2>{isEditing ? t("repoModal.editTitle") : t("repoModal.addTitle")}</h2>
           <button
             type="button"
             className="btn btn-icon btn-ghost"
             onClick={() => requestClose()}
-            aria-label="Cerrar modal"
+            aria-label={t("repoModal.closeAria")}
           >
             <X size={16} />
           </button>
@@ -130,28 +138,26 @@ export function AddRepoModal({
 
         <form onSubmit={handleSubmit} className="modal-form">
           <label className="field">
-            <span>Proveedor</span>
+            <span>{t("repoModal.provider")}</span>
             <select
               value={preset}
               onChange={(e) => handlePresetChange(e.target.value as ProviderPreset)}
             >
               {PROVIDER_PRESET_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
-                  {opt.label}
+                  {getProviderOptionLabel(opt.id, opt.label)}
                 </option>
               ))}
             </select>
-            <small className="field-hint">
-              Si pegas una URL completa abajo, detectaremos el proveedor y el servidor automáticamente.
-            </small>
+            <small className="field-hint">{t("repoModal.providerHint")}</small>
           </label>
 
           {presetOption.isCustom && (
             <label className="field">
-              <span>URL base del servidor</span>
+              <span>{t("repoModal.baseUrl")}</span>
               <input
                 type="url"
-                placeholder="https://mi-servidor.ejemplo"
+                placeholder={t("repoModal.baseUrlPlaceholder")}
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
               />
@@ -160,18 +166,20 @@ export function AddRepoModal({
 
           <label className="field">
             <span>
-              Repositorio (<code className="inline-code">owner/repo</code> o URL completa)
+              {t("repoModal.repoLabelPrefix")}
+              <code className="inline-code">owner/repo</code>
+              {t("repoModal.repoLabelSuffix")}
             </span>
             <input
               type="text"
               placeholder={
                 preset === "gitlab" || preset === "gitlab-custom"
-                  ? "Ej: grupo/proyecto o https://gitlab.com/grupo/proyecto"
+                  ? t("repoModal.placeholderGitlab")
                   : preset === "codeberg"
-                    ? "Ej: owner/repo o https://codeberg.org/owner/repo"
+                    ? t("repoModal.placeholderCodeberg")
                     : preset === "gitea-custom"
-                      ? "Ej: owner/repo o https://mi-servidor.ejemplo/owner/repo"
-                      : "Ej: tauri-apps/tauri o https://github.com/owner/repo"
+                      ? t("repoModal.placeholderGiteaCustom")
+                      : t("repoModal.placeholderGithub")
               }
               value={input}
               onChange={(e) => handleRepoInputChange(e.target.value)}
@@ -180,10 +188,10 @@ export function AddRepoModal({
           </label>
 
           <label className="field">
-            <span>Alias corto (opcional)</span>
+            <span>{t("repoModal.aliasLabel")}</span>
             <input
               type="text"
-              placeholder="Ej: Mi proyecto"
+              placeholder={t("repoModal.aliasPlaceholder")}
               value={alias}
               onChange={(e) => setAlias(e.target.value)}
             />
@@ -198,7 +206,7 @@ export function AddRepoModal({
               onClick={() => requestClose()}
               disabled={submitting}
             >
-              Cancelar
+              {t("common.cancel")}
             </button>
             <button
               type="submit"
@@ -207,11 +215,11 @@ export function AddRepoModal({
             >
               {submitting
                 ? isEditing
-                  ? "Guardando..."
-                  : "Agregando..."
+                  ? t("repoModal.submitUpdating")
+                  : t("repoModal.submitAdding")
                 : isEditing
-                  ? "Guardar cambios"
-                  : "Agregar y consultar"}
+                  ? t("repoModal.submitUpdate")
+                  : t("repoModal.submitAdd")}
             </button>
           </div>
         </form>

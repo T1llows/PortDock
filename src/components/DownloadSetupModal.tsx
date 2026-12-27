@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Download, FolderOpen, RotateCcw, X } from "lucide-react";
 import { api } from "../api/tauri";
 import { useExitTransition } from "../hooks/useExitTransition";
+import { useI18n } from "../i18n";
 
 export interface DownloadSetupPrefs {
   baseInstallDir: string | null;
@@ -35,6 +36,7 @@ export function DownloadSetupModal({
   onConfirm,
   onClose,
 }: DownloadSetupModalProps) {
+  const { t } = useI18n();
   const { closing, requestClose } = useExitTransition(onClose);
   const [baseInstallDir, setBaseInstallDir] = useState(initialBaseDir ?? "");
   const [autoExtractZip, setAutoExtractZip] = useState(initialAutoExtractZip);
@@ -59,9 +61,7 @@ export function DownloadSetupModal({
       }
     } catch (err) {
       setError(
-        typeof err === "string"
-          ? err
-          : "No se pudo abrir el selector de carpeta.",
+        typeof err === "string" ? err : t("downloadSetup.pickDirError"),
       );
     }
   }
@@ -82,9 +82,7 @@ export function DownloadSetupModal({
       requestClose();
     } catch (err) {
       setError(
-        typeof err === "string"
-          ? err
-          : "No se pudieron guardar las preferencias de descarga.",
+        typeof err === "string" ? err : t("downloadSetup.saveError"),
       );
       setSaving(false);
     }
@@ -99,27 +97,29 @@ export function DownloadSetupModal({
     >
       <div className="modal modal-wide">
         <div className="modal-header">
-          <h2 id="download-setup-title">Configurar descargas</h2>
+          <h2 id="download-setup-title">{t("downloadSetup.title")}</h2>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
             onClick={() => requestClose()}
-            aria-label="Cerrar"
+            aria-label={t("common.close")}
           >
             <X size={16} />
           </button>
         </div>
 
         <p className="settings-description">
-          Antes de descargar <code>{assetName}</code> de{" "}
-          <strong>{repoAlias}</strong>, elige dónde guardar tus ports y cómo
-          gestionar los archivos <code>.zip</code>. Podrás cambiarlo cuando
-          quieras en <strong>Ajustes → Descargas</strong>.
+          {t("downloadSetup.introBefore")}
+          <code>{assetName}</code>
+          {t("downloadSetup.introMid")}
+          <strong>{repoAlias}</strong>
+          {t("downloadSetup.introAfter")}
+          <strong>{t("downloadSetup.introStrong")}</strong>.
         </p>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="modal-form">
           <label className="field">
-            <span>Carpeta base de guardado</span>
+            <span>{t("downloadSetup.baseDirLabel")}</span>
             <div className="token-input-row">
               <input
                 type="text"
@@ -133,14 +133,14 @@ export function DownloadSetupModal({
                 onClick={() => void handleBrowse()}
               >
                 <FolderOpen size={15} />
-                Examinar...
+                {t("common.browse")}
               </button>
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
                 onClick={() => setBaseInstallDir("")}
-                title="Restaurar carpeta por defecto"
-                aria-label="Restaurar carpeta por defecto"
+                title={t("downloadSetup.resetDefaultDir")}
+                aria-label={t("downloadSetup.resetDefaultDir")}
                 disabled={!baseInstallDir}
               >
                 <RotateCcw size={15} />
@@ -149,12 +149,14 @@ export function DownloadSetupModal({
             <span className="field-hint">
               {customInstallDir ? (
                 <>
-                  Este repositorio tiene una carpeta personalizada:{" "}
+                  {t("downloadSetup.customDirHint")}
                   <code>{customInstallDir}</code>.
                 </>
               ) : (
                 <>
-                  Se guardará en <code>{effectiveBase}</code> → subcarpeta{" "}
+                  {t("downloadSetup.saveToHintBefore")}
+                  <code>{effectiveBase}</code>
+                  {t("downloadSetup.saveToHintAfter")}
                   <code>{repoName}</code>.
                 </>
               )}
@@ -163,11 +165,8 @@ export function DownloadSetupModal({
 
           <label className="switch-row">
             <span className="switch-text">
-              <strong>Descomprimir .zip automáticamente</strong>
-              <small>
-                Si está desactivado, el archivo descargado solo se guarda en la
-                subcarpeta del repositorio sin extraerlo.
-              </small>
+              <strong>{t("downloadSetup.autoExtractTitle")}</strong>
+              <small>{t("downloadSetup.autoExtractDesc")}</small>
             </span>
             <span className="switch">
               <input
@@ -184,11 +183,8 @@ export function DownloadSetupModal({
           {autoExtractZip && (
             <label className="switch-row">
               <span className="switch-text">
-                <strong>Borrar el .zip tras descomprimir</strong>
-                <small>
-                  Elimina el archivo comprimido temporal cuando la extracción
-                  termina correctamente.
-                </small>
+                <strong>{t("downloadSetup.deleteZipTitle")}</strong>
+                <small>{t("downloadSetup.deleteZipDesc")}</small>
               </span>
               <span className="switch">
                 <input
@@ -209,7 +205,7 @@ export function DownloadSetupModal({
               checked={rememberPreferences}
               onChange={(e) => setRememberPreferences(e.target.checked)}
             />
-            <span>Recordar estas preferencias para futuras descargas</span>
+            <span>{t("downloadSetup.rememberPrefs")}</span>
           </label>
 
           {error && <p className="alert alert-error">{error}</p>}
@@ -221,11 +217,11 @@ export function DownloadSetupModal({
               onClick={() => requestClose()}
               disabled={saving}
             >
-              Cancelar
+              {t("common.cancel")}
             </button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
               <Download size={15} />
-              {saving ? "Guardando..." : "Guardar y descargar"}
+              {saving ? t("common.saving") : t("downloadSetup.confirm")}
             </button>
           </div>
         </form>

@@ -79,6 +79,7 @@ pub fn run() {
             commands::scan_asset_virustotal,
             commands::get_settings,
             commands::save_settings,
+            commands::set_language,
             commands::save_appearance,
             commands::get_autostart,
             commands::set_autostart,

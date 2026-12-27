@@ -98,6 +98,10 @@ export const api = {
     return invoke<AppSettings>("save_settings", { settings });
   },
 
+  setLanguage(language: "es" | "en"): Promise<"es" | "en"> {
+    return invoke<"es" | "en">("set_language", { language });
+  },
+
   saveAppearance(appearance: AppearanceSettings): Promise<AppearanceSettings> {
     return invoke<AppearanceSettings>("save_appearance", { appearance });
   },
