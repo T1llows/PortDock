@@ -116,6 +116,51 @@
   }
 }
 
+/* VirusTotal: barra de barrido horizontal sutil y pulso del escudo */
+@keyframes vt-scan-sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(350%, 0, 0);
+  }
+}
+
+@keyframes vt-shield-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.vt-shield-pulse {
+  animation: vt-shield-pulse 1.3s ease-in-out infinite;
+}
+
+.asset-item.is-vt-scanning::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 30%;
+  height: 2px;
+  background: var(--color-primary);
+  opacity: 0.65;
+  animation: vt-scan-sweep 1.5s var(--ease-out) infinite;
+  pointer-events: none;
+}
+
+.vt-pill {
+  animation: fade-in var(--dur-base) var(--ease-out) both;
+}
+
+.asset-vt-panel {
+  animation: rise-in var(--dur-base) var(--ease-out) both;
+}
+
 /* ---------------------------------------------------------------------------
    2. Clases utilitarias de entrada (las usan los componentes TSX)
    --------------------------------------------------------------------------- */
@@ -344,6 +389,16 @@
 
   .spin {
     animation: pulse-opacity 1.4s ease-in-out infinite !important;
+  }
+
+  .vt-shield-pulse {
+    animation: pulse-opacity 1.4s ease-in-out infinite !important;
+  }
+
+  .asset-item.is-vt-scanning::before {
+    animation: none !important;
+    width: 100%;
+    opacity: 0.35;
   }
 }
 

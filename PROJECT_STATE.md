@@ -28,6 +28,7 @@ PortDock/
 │   │   ├── Sidebar.tsx
 │   │   ├── AddRepoModal.tsx
 │   │   ├── RepoDetail.tsx
+│   │   ├── AssetRow.tsx         # fila de asset con análisis VirusTotal y confirmación
 │   │   ├── MarkdownViewer.tsx
 │   │   ├── SettingsView.tsx
 │   │   ├── AppearancePanel.tsx   # Ajustes → Apariencia (temas + colores en vivo)
@@ -66,6 +67,7 @@ PortDock/
         ├── background.rs
         ├── commands.rs
         ├── storage.rs
+        ├── virustotal.rs        # análisis opcional VirusTotal API v3 + caché 24h
         ├── archive.rs
         ├── downloader.rs
         └── providers/
@@ -165,7 +167,8 @@ pub trait ReleaseProvider: Send + Sync {
 | `set_installed_version` | `id: String`, `version?: String` | `TrackedRepo` | Marca/desmarca la versión instalada y recalcula `hasUpdate`. |
 | `fetch_repo_readme` | `id: String`, `forceRefresh?: bool` | `ReadmeResponse` | Obtiene el README vía `ReleaseProvider` usando caché local y `ETag`/`If-None-Match`. |
 | `open_external_url` | `url: String` | `()` | Valida protocolo `http://`/`https://` y abre la URL en el navegador externo del SO. |
-| `get_settings` | — | `AppSettings` | Obtiene todos los ajustes locales (PAT, carpeta, bandeja, chequeo, apariencia). |
+| `scan_asset_virustotal` | `downloadUrl: String`, `sha256?: String` | `VirusTotalScanResult` | Analiza un asset en VirusTotal API v3 (caché 24 h, cascada hash → URL → análisis + polling) con errores tipados `VirusTotalError`. |
+| `get_settings` | — | `AppSettings` | Obtiene todos los ajustes locales (PAT, VirusTotal key, carpeta, bandeja, chequeo, apariencia). |
 | `save_settings` | `settings: AppSettings` | `AppSettings` | Guarda los ajustes (intervalo acotado a 5–1440 min; **conserva** la apariencia ya guardada y despierta al chequeador). |
 | `save_appearance` | `appearance: AppearanceSettings` | `AppearanceSettings` | Guarda preset + colores (sanitiza id `[a-z0-9-]` y colores `#RRGGBB`). |
 | `get_autostart` / `set_autostart` | — / `enabled: bool` | `bool` | Consulta/cambia el inicio con el sistema (plugin `autostart`, el SO es la fuente de verdad). |
@@ -222,6 +225,7 @@ pub trait ReleaseProvider: Send + Sync {
     ],
     "settings": {
       "githubToken": null,
+      "virustotalApiKey": null,
       "baseInstallDir": null,
       "autoExtractZip": true,
       "deleteZipAfterExtract": true,
@@ -342,7 +346,44 @@ npm run tauri build
 - **Ícono monocromático:** tile redondeado sólido `#141519` con borde 1px `rgba(255,255,255,0.12)` y monograma "P" `#F4F4F5`, sin degradados. SVG en `src/assets/portdock-icon.svg`, `src-tauri/icons/portdock-icon.svg` y `public/favicon.svg`; PNG maestro `src-tauri/icons/app-icon.png` (1024×1024) y todos los íconos nativos (`.ico`, `.icns`, PNGs, Appx, iOS, Android, bandeja) regenerados con `npm.cmd run tauri icon src-tauri/icons/app-icon.png`. `src-tauri/build.rs` actualizado (comentario con fecha 2026-12-24) para forzar la reincrustación del ícono en el `.exe`.
 - **Verificación Fase 7:** `npm.cmd run build` (`tsc --noEmit && vite build`) ✅ OK, `cargo fmt -- --check` ✅ OK, `cargo check --all-targets` ✅ OK, `cargo test` ✅ 33 passed / 0 failed. Consistencia CSS/SVG/JSON validada (sin variables huérfanas, sin hex ni gradientes fuera de `theme.css`, llaves balanceadas y los 3 SVG idénticos). `.appearance-grid` fijado en `2×2` tanto en el modal de bienvenida como en Ajustes → Apariencia. Pendiente de revisión visual manual en escritorio.
 
-## 14. Pendientes — Próximas fases
+### Pulidos menores de UI (post-Fase 7)
+
+- **Modal "Agregar repositorio" (`src/components/AddRepoModal.tsx`, `src/styles/app.css`):** eliminados los backticks literales de `` `owner/repo` `` y reemplazados por `<code className="inline-code">owner/repo</code>` estilizado con tokens existentes de `theme.css` (`--md-code-bg`, `--md-code-text`, `--border`, `--radius-badge`).
+- **Tarjetas del Sidebar (`src/components/Sidebar.tsx`, `src/styles/app.css`):** etiqueta del proveedor (`.repo-provider-meta`) movida a la fila superior junto al alias y al punto de estado (`flex-shrink: 0`, `max-width: 50%`, ellipsis); `.repo-alias` con `flex: 1; min-width: 0`. En `.repo-meta`, `"Sin instalar"` usa `.uninstalled` (`flex-shrink: 0; white-space: nowrap`) y las versiones (`.version-tag` / `.version-tag.latest`) usan `min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap` con `title` para evitar saltos de línea o cortes del proveedor con tags largos (ej. `v2026.914.233613`).
+- **Tab "Historial de releases" (`src/components/RepoDetail.tsx`, `src/styles/app.css`):** si el tag coincide con `installedVersion`, muestra un badge no clickeable **✓ Instalada** (`.badge-installed-active`) con color de acento (`--color-primary-soft`, `--color-primary-text`, `--border-active`); si no coincide, muestra el botón ghost **Marcar instalada** sin el ícono de check.
+- **Verificación:** `npm.cmd run build` ✅ OK (`4.77s`), `cargo check --manifest-path src-tauri/Cargo.toml` (con `vcvars64.bat` de VS 18 BuildTools) ✅ OK (`11.76s`).
+
+## 14. Módulo opcional de análisis de seguridad con VirusTotal API v3
+
+- **Backend en Rust (`src-tauri/src/virustotal.rs`, `storage.rs`, `commands.rs`, `lib.rs`):**
+  - `virustotal_api_key: Option<String>` añadido en `AppSettings` (`#[serde(default)]`) y normalizado en `save_settings`. Se persiste localmente en `%APPDATA%` (`portdock_state.json`) y solo se envía en el header `x-apikey` hacia `https://www.virustotal.com/api/v3/`.
+  - `digest: Option<String>` añadido en `AssetInfo` (`src-tauri/src/providers/mod.rs`) con `#[serde(default)]`; mapeado desde la API de GitHub Releases (`github.rs`), y `None` en `gitea.rs` y `gitlab.rs`.
+  - Caché local de **24 h** (`VirusTotalCache`) en memoria y persistida en `<app_data_dir>/virustotal_cache.json` (escritura atómica `.tmp` + `rename`, TTL `24 * 60 * 60` s, no cachea resultados `pending`).
+  - Flujo en cascada en `scan_asset_virustotal(download_url, sha256?)`:
+    1. Si existe `sha256` válido (acepta prefijo `sha256:` opcional): `GET /api/v3/files/{sha256}` → `scan_mode: "file_hash"`.
+    2. Si no hay hash o devuelve `404`: `GET /api/v3/urls/{url_id}` (`base64url` sin padding `=`) → `scan_mode: "url"`.
+    3. Si devuelve `404`: `POST /api/v3/urls` (`application/x-www-form-urlencoded`) y hasta **4 polls** espaciados `4.5 s` a `GET /api/v3/analyses/{id}` (si sigue en cola devuelve `status: "pending"` con `permalink`).
+  - Errores tipados `VirusTotalError` (`#[serde(tag = "code", content = "message")]`): `MissingApiKey`, `InvalidApiKey` (`401`/`403`), `RateLimited` (`429`), `InvalidInput`, `Network`, `ApiError`.
+  - Retorno `VirusTotalScanResult`: `{ status: "clean" | "suspicious" | "malicious" | "pending", scan_mode: "file_hash" | "url", malicious, suspicious, harmless, undetected, total_engines, permalink, cached, last_analysis_date? }`.
+- **Frontend — Ajustes (`src/components/SettingsView.tsx`):**
+  - Sección compacta **Seguridad (VirusTotal)** con input `password` + mostrar/ocultar, botones **Guardar** y **Limpiar**, explicación del límite gratuito (**4 análisis/min, 500/día**), caché 24 h, almacenamiento local y enlace externo directo a `https://www.virustotal.com/gui/my-apikey`.
+- **Frontend — Assets y animaciones (`src/components/AssetRow.tsx`, `RepoDetail.tsx`, `src/types/index.ts`, `src/api/tauri.ts`):**
+  - Botón discreto **Analizar** (icono de escudo) junto a **Descargar** en la pestaña *Release actual y descargas* (aplica también a releases abiertas desde *Historial de releases*).
+  - Estado `scanByAsset` indexado por `downloadUrl` en `RepoDetail.tsx` (se reinicia al cambiar `repo.id`).
+  - Estados inline sobrios: `missing_key` (acceso a Ajustes + **Abrir en VirusTotal**), `scanning` (barra superior de barrido `vt-scan-sweep` + escudo `vt-shield-pulse` + `"Consultando VirusTotal..."`), `clean` (`0/XX motores · Limpio` expandible con método y caché 24 h + **Ver reporte**), `suspicious` / `malicious` (pill ámbar/rojo con borde resaltado, enlace al reporte y confirmación rápida inline antes de descargar archivos maliciosos), `pending` / `rate_limited` / `error` (reintentar + abrir reporte/web).
+- **Estilos (`src/styles/theme.css`, `animations.css`, `app.css`):**
+  - Tokens semánticos derivados en `theme.css` (`--color-success-border`, `--color-warning-border`, `--color-danger-border` con `color-mix()`).
+  - Keyframes `vt-scan-sweep` y `vt-shield-pulse` en `animations.css`, respetando `.app-paused` y `prefers-reduced-motion`. Sin colores hexadecimales literales fuera de `theme.css`.
+- **Verificación:**
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK (`4.66s`)
+  - `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`: ✅ OK
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets`: ✅ OK
+  - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: ✅ OK
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **39 passed, 0 failed** (incluye tests de `virustotal.rs`, `github.rs` con/sin `digest`, y `storage.rs`)
+  - Búsqueda de colores hex literales en `app.css` y `animations.css`: ✅ 0 coincidencias
+  - **Sin `git push`.** Pendiente de prueba manual con una API key real de VirusTotal en escritorio.
+
+## 15. Pendientes — Próximas fases
 
 - Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
 - Tokens opcionales por proveedor/host (hoy el PAT en Ajustes aplica solo a GitHub).

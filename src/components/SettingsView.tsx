@@ -1,5 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Eye, EyeOff, Folder, FolderOpen, RotateCcw, Save, Trash2 } from "lucide-react";
+import {
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Folder,
+  FolderOpen,
+  RotateCcw,
+  Save,
+  Shield,
+  Trash2,
+} from "lucide-react";
 import { api } from "../api/tauri";
 import type { AppearanceSettings, AppSettings, TrackedRepo } from "../types";
 import { AppearancePanel } from "./AppearancePanel";
@@ -72,11 +82,14 @@ export function SettingsView({
   onNotify,
 }: SettingsViewProps) {
   const [token, setToken] = useState(settings.githubToken ?? "");
+  const [vtApiKey, setVtApiKey] = useState(settings.virustotalApiKey ?? "");
   const [baseInstallDir, setBaseInstallDir] = useState(
     settings.baseInstallDir ?? "",
   );
   const [showToken, setShowToken] = useState(false);
+  const [showVtKey, setShowVtKey] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [vtSaving, setVtSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,6 +102,10 @@ export function SettingsView({
     setToken(settings.githubToken ?? "");
     setBaseInstallDir(settings.baseInstallDir ?? "");
   }, [settings.githubToken, settings.baseInstallDir]);
+
+  useEffect(() => {
+    setVtApiKey(settings.virustotalApiKey ?? "");
+  }, [settings.virustotalApiKey]);
 
   useEffect(() => {
     api
@@ -229,6 +246,51 @@ export function SettingsView({
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSaveVtKey() {
+    setVtSaving(true);
+    try {
+      const normalized = vtApiKey.trim() || null;
+      await onSave({
+        ...settings,
+        virustotalApiKey: normalized,
+      });
+      onNotify(
+        "success",
+        normalized
+          ? "API key de VirusTotal guardada"
+          : "API key de VirusTotal eliminada",
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        "No se pudo guardar la API key de VirusTotal",
+        typeof err === "string" ? err : undefined,
+      );
+    } finally {
+      setVtSaving(false);
+    }
+  }
+
+  async function handleClearVtKey() {
+    setVtApiKey("");
+    setVtSaving(true);
+    try {
+      await onSave({
+        ...settings,
+        virustotalApiKey: null,
+      });
+      onNotify("success", "API key de VirusTotal eliminada");
+    } catch (err) {
+      onNotify(
+        "error",
+        "No se pudo eliminar la API key de VirusTotal",
+        typeof err === "string" ? err : undefined,
+      );
+    } finally {
+      setVtSaving(false);
     }
   }
 
@@ -502,6 +564,72 @@ export function SettingsView({
         {feedback && <p className="alert alert-info">{feedback}</p>}
         {error && <p className="alert alert-error">{error}</p>}
       </form>
+
+      <div className="settings-card">
+        <div className="settings-card-title-row">
+          <Shield size={16} />
+          <h2>Seguridad (VirusTotal)</h2>
+        </div>
+        <p className="settings-description">
+          Opcional. Permite analizar un archivo antes de descargarlo mediante
+          la API v3 de VirusTotal (solo cuando lo solicitas). El plan gratuito
+          permite <strong>4 análisis/min y 500/día</strong>; los resultados se
+          cachean localmente 24 h. Tu clave se guarda únicamente en tu equipo y
+          solo se envía a VirusTotal en el encabezado <code>x-apikey</code>.{" "}
+          <button
+            type="button"
+            className="vt-external-link"
+            onClick={() =>
+              void api.openExternalUrl("https://www.virustotal.com/gui/my-apikey")
+            }
+          >
+            Obtener API key gratuita
+            <ExternalLink size={12} />
+          </button>
+        </p>
+
+        <label className="field">
+          <span>API Key de VirusTotal</span>
+          <div className="token-input-row">
+            <input
+              type={showVtKey ? "text" : "password"}
+              value={vtApiKey}
+              onChange={(e) => setVtApiKey(e.target.value)}
+              placeholder="Pega tu API key de VirusTotal..."
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              onClick={() => setShowVtKey((prev) => !prev)}
+              aria-label={showVtKey ? "Ocultar API key" : "Mostrar API key"}
+            >
+              {showVtKey ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+        </label>
+
+        <div className="settings-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void handleSaveVtKey()}
+            disabled={vtSaving}
+          >
+            <Save size={15} />
+            {vtSaving ? "Guardando..." : "Guardar"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handleClearVtKey()}
+            disabled={vtSaving || !vtApiKey}
+          >
+            <Trash2 size={15} />
+            Limpiar
+          </button>
+        </div>
+      </div>
 
       <div className="settings-card">
         <h2>Directorio de datos local</h2>

@@ -238,6 +238,8 @@ struct GitHubAsset {
     browser_download_url: String,
     content_type: Option<String>,
     download_count: Option<u64>,
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -262,6 +264,7 @@ impl From<GitHubAsset> for AssetInfo {
             download_url: asset.browser_download_url,
             content_type: asset.content_type,
             download_count: asset.download_count,
+            digest: asset.digest,
         }
     }
 }
@@ -283,5 +286,39 @@ impl From<GitHubRelease> for ReleaseInfo {
             draft: release.draft,
             assets: release.assets.into_iter().map(AssetInfo::from).collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_github_asset_with_and_without_digest() {
+        let with_digest_json = r#"{
+            "id": 10,
+            "name": "app-win64.zip",
+            "size": 2048,
+            "browser_download_url": "https://github.com/org/app/releases/download/v1.0/app-win64.zip",
+            "content_type": "application/zip",
+            "download_count": 42,
+            "digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+        }"#;
+        let with_digest: GitHubAsset = serde_json::from_str(with_digest_json).unwrap();
+        let mapped_with = AssetInfo::from(with_digest);
+        assert_eq!(
+            mapped_with.digest.as_deref(),
+            Some("sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
+        );
+
+        let without_digest_json = r#"{
+            "id": 11,
+            "name": "app-linux.tar.gz",
+            "size": 1024,
+            "browser_download_url": "https://github.com/org/app/releases/download/v1.0/app-linux.tar.gz"
+        }"#;
+        let without_digest: GitHubAsset = serde_json::from_str(without_digest_json).unwrap();
+        let mapped_without = AssetInfo::from(without_digest);
+        assert_eq!(mapped_without.digest, None);
     }
 }

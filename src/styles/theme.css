@@ -55,10 +55,13 @@
   --color-tertiary-text: color-mix(in srgb, var(--color-tertiary) 72%, white);
   --color-success-soft: color-mix(in srgb, var(--color-success) 14%, transparent);
   --color-success-text: color-mix(in srgb, var(--color-success) 80%, white);
+  --color-success-border: color-mix(in srgb, var(--color-success) 35%, transparent);
   --color-warning-soft: color-mix(in srgb, var(--color-warning) 14%, transparent);
   --color-warning-text: color-mix(in srgb, var(--color-warning) 78%, white);
+  --color-warning-border: color-mix(in srgb, var(--color-warning) 35%, transparent);
   --color-danger-soft: color-mix(in srgb, var(--color-danger) 12%, transparent);
   --color-danger-text: color-mix(in srgb, var(--color-danger) 72%, white);
+  --color-danger-border: color-mix(in srgb, var(--color-danger) 38%, transparent);
 
   /* ---- A3. Estados interactivos neutros (superponen sobre cualquier superficie) ---- */
   --bg-hover: rgba(255, 255, 255, 0.05);

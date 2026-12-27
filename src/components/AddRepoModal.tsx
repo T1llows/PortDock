@@ -159,7 +159,9 @@ export function AddRepoModal({
           )}
 
           <label className="field">
-            <span>Repositorio (`owner/repo` o URL completa)</span>
+            <span>
+              Repositorio (<code className="inline-code">owner/repo</code> o URL completa)
+            </span>
             <input
               type="text"
               placeholder={

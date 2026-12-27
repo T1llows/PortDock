@@ -75,6 +75,8 @@ pub struct AssetInfo {
     pub download_url: String,
     pub content_type: Option<String>,
     pub download_count: Option<u64>,
+    #[serde(default)]
+    pub digest: Option<String>,
 }
 
 /// Platform-agnostic representation of a repository release.

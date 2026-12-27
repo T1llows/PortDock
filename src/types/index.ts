@@ -7,6 +7,7 @@ export interface AssetInfo {
   downloadUrl: string;
   contentType: string | null;
   downloadCount: number | null;
+  digest?: string | null;
 }
 
 export interface ReleaseInfo {
@@ -60,6 +61,7 @@ export interface AppearanceSettings {
 
 export interface AppSettings {
   githubToken: string | null;
+  virustotalApiKey: string | null;
   baseInstallDir: string | null;
   autoExtractZip: boolean;
   deleteZipAfterExtract: boolean;
@@ -132,4 +134,38 @@ export interface DownloadResult {
   installPath: string;
   backupPath: string | null;
   extracted: boolean;
+}
+
+export type VirusTotalScanStatus =
+  | "clean"
+  | "suspicious"
+  | "malicious"
+  | "pending";
+
+export type VirusTotalScanMode = "file_hash" | "url";
+
+export interface VirusTotalScanResult {
+  status: VirusTotalScanStatus;
+  scan_mode: VirusTotalScanMode;
+  malicious: number;
+  suspicious: number;
+  harmless: number;
+  undetected: number;
+  total_engines: number;
+  permalink: string;
+  cached: boolean;
+  last_analysis_date?: number | null;
+}
+
+export type VirusTotalErrorCode =
+  | "MissingApiKey"
+  | "InvalidApiKey"
+  | "RateLimited"
+  | "InvalidInput"
+  | "Network"
+  | "ApiError";
+
+export interface VirusTotalError {
+  code: VirusTotalErrorCode;
+  message: string;
 }

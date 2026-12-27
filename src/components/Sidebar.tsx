@@ -123,6 +123,9 @@ export function Sidebar({
               >
                 <div className="repo-item-top">
                   <span className="repo-alias">{repo.alias}</span>
+                  <span className="repo-provider-meta" title={repo.baseUrl}>
+                    {providerInfo.fullLabel}
+                  </span>
                   {repo.hasUpdate ? (
                     <span
                       className="update-dot"
@@ -143,15 +146,18 @@ export function Sidebar({
                   {repo.owner}/{repo.repo}
                 </span>
                 <div className="repo-meta">
-                  <span className="version-tag">
+                  <span
+                    className={`version-tag ${repo.installedVersion ? "" : "uninstalled"}`}
+                    title={repo.installedVersion ?? "Sin instalar"}
+                  >
                     {repo.installedVersion ?? "Sin instalar"}
                   </span>
                   <span className="version-arrow">→</span>
-                  <span className="version-tag latest">
+                  <span
+                    className="version-tag latest"
+                    title={repo.latestVersion ?? undefined}
+                  >
                     {repo.latestVersion ?? "—"}
-                  </span>
-                  <span className="repo-provider-meta" title={repo.baseUrl}>
-                    {providerInfo.fullLabel}
                   </span>
                 </div>
               </button>

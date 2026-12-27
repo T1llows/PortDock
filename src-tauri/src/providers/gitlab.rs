@@ -290,6 +290,7 @@ fn map_gitlab_release(release: GitLabRelease, base: &str, owner: &str, repo: &st
                     download_url,
                     content_type: link.link_type,
                     download_count: None,
+                    digest: None,
                 });
             }
         } else {
@@ -301,6 +302,7 @@ fn map_gitlab_release(release: GitLabRelease, base: &str, owner: &str, repo: &st
                     download_url: source.url,
                     content_type: Some(source.format),
                     download_count: None,
+                    digest: None,
                 });
             }
         }

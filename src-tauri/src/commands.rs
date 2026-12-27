@@ -20,6 +20,9 @@ use crate::storage::{
     clamp_check_interval, compute_has_update, AppSettings, AppStore, AppearanceSettings, Storage,
     TrackedRepo,
 };
+use crate::virustotal::{
+    self, VirusTotalCache, VirusTotalError, VirusTotalScanResult, VirusTotalScanStatus,
+};
 
 pub struct AppState {
     pub storage: Storage,
@@ -28,6 +31,7 @@ pub struct AppState {
     pub active_downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Wakes the background checker when interval/enable settings change.
     pub settings_changed: Arc<tokio::sync::Notify>,
+    pub vt_cache: Mutex<VirusTotalCache>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -543,6 +547,58 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn scan_asset_virustotal(
+    state: State<'_, AppState>,
+    download_url: String,
+    sha256: Option<String>,
+) -> Result<VirusTotalScanResult, VirusTotalError> {
+    let url = virustotal::validate_download_url(&download_url)?;
+
+    let api_key = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| VirusTotalError::ApiError("Estado interno bloqueado".to_string()))?;
+        store
+            .settings
+            .virustotal_api_key
+            .clone()
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty())
+    }
+    .ok_or_else(|| {
+        VirusTotalError::MissingApiKey(
+            "Configura tu API key gratuita de VirusTotal en Ajustes para analizar archivos."
+                .to_string(),
+        )
+    })?;
+
+    let normalized_sha256 = virustotal::normalize_sha256(sha256.as_deref());
+
+    if let Ok(cache) = state.vt_cache.lock() {
+        if let Some(hit) = cache.get(&url, normalized_sha256.as_deref()) {
+            return Ok(hit);
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .unwrap_or_default();
+
+    let result =
+        virustotal::scan_asset(&client, &api_key, &url, normalized_sha256.as_deref()).await?;
+
+    if result.status != VirusTotalScanStatus::Pending {
+        if let Ok(mut cache) = state.vt_cache.lock() {
+            let _ = cache.insert_and_save(&url, normalized_sha256.as_deref(), &result);
+        }
+    }
+
+    Ok(result)
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
     let store = state
         .store
@@ -561,6 +617,10 @@ pub fn save_settings(
             .github_token
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty()),
+        virustotal_api_key: settings
+            .virustotal_api_key
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty()),
         base_install_dir: settings
             .base_install_dir
             .map(|d| d.trim().to_string())

@@ -121,6 +121,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub github_token: Option<String>,
     #[serde(default)]
+    pub virustotal_api_key: Option<String>,
+    #[serde(default)]
     pub base_install_dir: Option<String>,
     #[serde(default = "default_true")]
     pub auto_extract_zip: bool,
@@ -152,6 +154,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             github_token: None,
+            virustotal_api_key: None,
             base_install_dir: None,
             auto_extract_zip: true,
             delete_zip_after_extract: true,
@@ -263,6 +266,7 @@ mod tests {
         assert!(parsed.notifications_enabled);
         assert_eq!(parsed.appearance, AppearanceSettings::default());
         assert_eq!(parsed.appearance.preset_id, "carbon");
+        assert_eq!(parsed.virustotal_api_key, None);
     }
 
     #[test]

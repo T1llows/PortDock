@@ -4,6 +4,7 @@ pub mod commands;
 pub mod downloader;
 pub mod providers;
 pub mod storage;
+pub mod virustotal;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -43,6 +44,7 @@ pub fn run() {
 
             let storage = Storage::new(data_dir);
             let initial_store = storage.load().unwrap_or_default();
+            let vt_cache = virustotal::VirusTotalCache::load(storage.data_dir());
 
             app.manage(AppState {
                 storage,
@@ -50,6 +52,7 @@ pub fn run() {
                 store: Mutex::new(initial_store),
                 active_downloads: Mutex::new(HashMap::new()),
                 settings_changed: Arc::new(tokio::sync::Notify::new()),
+                vt_cache: Mutex::new(vt_cache),
             });
 
             background::setup_tray(app.handle())?;
@@ -73,6 +76,7 @@ pub fn run() {
             commands::set_installed_version,
             commands::fetch_repo_readme,
             commands::open_external_url,
+            commands::scan_asset_virustotal,
             commands::get_settings,
             commands::save_settings,
             commands::save_appearance,

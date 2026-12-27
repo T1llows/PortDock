@@ -4,7 +4,6 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
-  Download,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -24,6 +23,7 @@ import type {
   DownloadProgressEvent,
   ReleaseInfo,
   TrackedRepo,
+  VirusTotalError,
 } from "../types";
 import {
   getDirectoryUrl,
@@ -33,6 +33,7 @@ import {
   getReleaseMarkdownUrls,
   getRepoWebUrl,
 } from "../utils/providers";
+import { AssetRow, type AssetScanState } from "./AssetRow";
 import { MarkdownViewer } from "./MarkdownViewer";
 
 type DetailTab = "release" | "readme" | "history";
@@ -57,6 +58,8 @@ interface RepoDetailProps {
   onLaunchPort: (repo: TrackedRepo) => void;
   onConfigureExecutable: (repo: TrackedRepo) => void;
   onRepoUpdated: (repo: TrackedRepo) => void;
+  hasVirusTotalApiKey: boolean;
+  onOpenSettings: () => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -143,6 +146,8 @@ export function RepoDetail({
   onLaunchPort,
   onConfigureExecutable,
   onRepoUpdated,
+  hasVirusTotalApiKey,
+  onOpenSettings,
 }: RepoDetailProps) {
   const [activeTab, setActiveTab] = useState<DetailTab>("release");
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(
@@ -151,6 +156,9 @@ export function RepoDetail({
   const [readmeLoading, setReadmeLoading] = useState(false);
   const [readmeError, setReadmeError] = useState<string | null>(null);
   const [readmeStatus, setReadmeStatus] = useState<string | null>(null);
+  const [scanByAsset, setScanByAsset] = useState<Record<string, AssetScanState>>(
+    {},
+  );
 
   // Reset tab and transient states when switching to another repository.
   useEffect(() => {
@@ -158,6 +166,7 @@ export function RepoDetail({
     setSelectedReleaseId(null);
     setReadmeError(null);
     setReadmeStatus(null);
+    setScanByAsset({});
   }, [repo.id]);
 
   // Load README automatically when opening the README tab (uses local cache first).
@@ -224,6 +233,84 @@ export function RepoDetail({
   function handleOpenExternal(url: string | null | undefined) {
     if (!url) return;
     void api.openExternalUrl(url);
+  }
+
+  async function handleScanAsset(asset: AssetInfo) {
+    if (!hasVirusTotalApiKey) {
+      setScanByAsset((prev) => ({
+        ...prev,
+        [asset.downloadUrl]: { kind: "missing_key" },
+      }));
+      return;
+    }
+
+    setScanByAsset((prev) => ({
+      ...prev,
+      [asset.downloadUrl]: { kind: "scanning" },
+    }));
+
+    try {
+      const result = await api.scanAssetVirusTotal(
+        asset.downloadUrl,
+        asset.digest ?? null,
+      );
+      setScanByAsset((prev) => ({
+        ...prev,
+        [asset.downloadUrl]: { kind: "done", result },
+      }));
+    } catch (err) {
+      const vtErr = err as Partial<VirusTotalError> | string;
+      if (typeof vtErr === "object" && vtErr !== null && vtErr.code) {
+        if (vtErr.code === "MissingApiKey") {
+          setScanByAsset((prev) => ({
+            ...prev,
+            [asset.downloadUrl]: { kind: "missing_key" },
+          }));
+          return;
+        }
+        if (vtErr.code === "RateLimited") {
+          setScanByAsset((prev) => ({
+            ...prev,
+            [asset.downloadUrl]: {
+              kind: "rate_limited",
+              message:
+                vtErr.message ||
+                "Límite de la API gratuita de VirusTotal (4 req/min) alcanzado. Espera unos segundos.",
+            },
+          }));
+          return;
+        }
+        setScanByAsset((prev) => ({
+          ...prev,
+          [asset.downloadUrl]: {
+            kind: "error",
+            code: vtErr.code,
+            message:
+              vtErr.message || "No se pudo completar el análisis en VirusTotal.",
+          },
+        }));
+        return;
+      }
+
+      setScanByAsset((prev) => ({
+        ...prev,
+        [asset.downloadUrl]: {
+          kind: "error",
+          message:
+            typeof vtErr === "string"
+              ? vtErr
+              : "No se pudo completar el análisis en VirusTotal.",
+        },
+      }));
+    }
+  }
+
+  function handleDismissScan(downloadUrl: string) {
+    setScanByAsset((prev) => {
+      const next = { ...prev };
+      delete next[downloadUrl];
+      return next;
+    });
   }
 
   const isDownloading =
@@ -574,36 +661,23 @@ export function RepoDetail({
                 ) : (
                   <ul className="assets-list">
                     {activeRelease.assets.map((asset) => (
-                      <li key={asset.id} className="asset-item">
-                        <span className="asset-name" title={asset.name}>
-                          {asset.name}
-                        </span>
-                        <div className="asset-meta">
-                          <span className="asset-size">
-                            {formatBytes(asset.size)}
-                          </span>
-                          {asset.downloadCount !== null && (
-                            <span className="asset-size">
-                              {asset.downloadCount} desc.
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={isDownloading}
-                            onClick={() =>
-                              onDownloadAsset(
-                                repo,
-                                activeRelease.tagName,
-                                asset,
-                              )
-                            }
-                          >
-                            <Download size={13} />
-                            Descargar
-                          </button>
-                        </div>
-                      </li>
+                      <AssetRow
+                        key={asset.id}
+                        asset={asset}
+                        isDownloading={isDownloading}
+                        hasVirusTotalApiKey={hasVirusTotalApiKey}
+                        scanState={
+                          scanByAsset[asset.downloadUrl] ?? { kind: "idle" }
+                        }
+                        onScan={(a) => void handleScanAsset(a)}
+                        onDismissScan={handleDismissScan}
+                        onDownload={(a) =>
+                          onDownloadAsset(repo, activeRelease.tagName, a)
+                        }
+                        onOpenSettings={onOpenSettings}
+                        onOpenExternal={(url) => handleOpenExternal(url)}
+                        formatBytes={formatBytes}
+                      />
                     ))}
                   </ul>
                 )}
@@ -791,19 +865,25 @@ export function RepoDetail({
                           <Package size={13} />
                           Ver notas y descargas
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() =>
-                            onSetInstalledVersion(
-                              repo.id,
-                              isInstalled ? null : release.tagName,
-                            )
-                          }
-                        >
-                          <Check size={14} />
-                          {isInstalled ? "Quitar" : "Instalada"}
-                        </button>
+                        {isInstalled ? (
+                          <span
+                            className="badge badge-installed-active"
+                            title="Esta versión está marcada como instalada"
+                          >
+                            <Check size={13} />
+                            Instalada
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() =>
+                              onSetInstalledVersion(repo.id, release.tagName)
+                            }
+                          >
+                            Marcar instalada
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"

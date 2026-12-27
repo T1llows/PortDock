@@ -409,6 +409,7 @@ impl From<GiteaAsset> for AssetInfo {
             download_url: asset.browser_download_url,
             content_type: None,
             download_count: asset.download_count,
+            digest: None,
         }
     }
 }

@@ -12,6 +12,7 @@ import type {
   ReadmeResponse,
   TrackedRepo,
   UpdateFoundEvent,
+  VirusTotalScanResult,
 } from "../types";
 
 export const api = {
@@ -77,6 +78,16 @@ export const api = {
 
   openExternalUrl(url: string): Promise<void> {
     return invoke<void>("open_external_url", { url });
+  },
+
+  scanAssetVirusTotal(
+    downloadUrl: string,
+    sha256?: string | null,
+  ): Promise<VirusTotalScanResult> {
+    return invoke<VirusTotalScanResult>("scan_asset_virustotal", {
+      downloadUrl,
+      sha256: sha256 ?? null,
+    });
   },
 
   getSettings(): Promise<AppSettings> {

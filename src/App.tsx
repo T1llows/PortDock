@@ -60,6 +60,7 @@ export function App() {
   const [editingRepo, setEditingRepo] = useState<TrackedRepo | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
     githubToken: null,
+    virustotalApiKey: null,
     baseInstallDir: null,
     autoExtractZip: true,
     deleteZipAfterExtract: true,
@@ -708,6 +709,8 @@ export function App() {
               setExecModal({ repo, launchAfterSave: false })
             }
             onRepoUpdated={handleRepoUpdated}
+            hasVirusTotalApiKey={Boolean(settings.virustotalApiKey?.trim())}
+            onOpenSettings={() => setShowSettings(true)}
           />
         ) : (
           <section className="welcome-panel anim-rise">
