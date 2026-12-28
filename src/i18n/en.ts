@@ -160,11 +160,14 @@ export const en: TranslationSchema = {
   "detail.notChecked": "Not checked",
   "detail.lastChecked": "Last checked",
   "detail.stage.downloading": "Downloading",
+  "detail.stage.verifying": "Verifying",
+  "detail.stage.checksumMismatch": "Checksum mismatch",
   "detail.stage.backingUp": "Backing up",
   "detail.stage.extracting": "Extracting",
   "detail.stage.completed": "Complete",
   "detail.stage.cancelled": "Cancelled",
   "detail.stage.error": "Error",
+  "detail.verifyingSha256": "Verifying SHA-256...",
   "detail.tabsAria": "Repository sections",
   "detail.tabRelease": "Latest release & downloads",
   "detail.tabReadme": "README",
@@ -261,6 +264,27 @@ export const en: TranslationSchema = {
   "asset.vtRateLimitFallback":
     "VirusTotal free API rate limit (4 req/min) reached. Wait a few seconds and retry.",
   "asset.vtErrorFallback": "VirusTotal scan failed.",
+  "asset.shaVerified": "SHA-256 verified",
+  "asset.shaVerifiedTitle": "Integrity verified · SHA-256: {hash}",
+  "asset.shaUnavailable": "No checksum",
+  "asset.shaUnavailableTitle": "Release provides no checksum · Computed SHA-256: {hash}",
+
+  // SHA-256 mismatch modal
+  "checksum.mismatchTitle": "SHA-256 verification failed",
+  "checksum.mismatchSubtitle":
+    "The computed hash of the downloaded file does not match the expected checksum published in this release. Auto-extraction has been paused for your safety.",
+  "checksum.mismatchFileLabel": "Downloaded file",
+  "checksum.mismatchExpectedLabel": "Expected SHA-256 (release)",
+  "checksum.mismatchActualLabel": "Computed SHA-256 (file)",
+  "checksum.mismatchWarningNote":
+    "This may indicate a corrupted download or a tampered file. Deleting it and trying again is recommended.",
+  "checksum.deleteFile": "Delete file",
+  "checksum.deletingFile": "Deleting...",
+  "checksum.continueAnyway": "Continue anyway",
+  "checksum.continuing": "Continuing...",
+  "checksum.deletedToastTitle": "File deleted",
+  "checksum.deletedToastBody": "Removed {asset} because its SHA-256 did not match.",
+  "checksum.discardError": "Could not delete the temporary file.",
 
   // Download Setup Modal
   "downloadSetup.title": "Download setup",
@@ -385,12 +409,37 @@ export const en: TranslationSchema = {
   "settings.customDirRestored": "Restored to base folder",
   "settings.customDirRestoreError": "Could not restore folder",
   "settings.pickDirError": "Could not open folder picker.",
-  "settings.patTitle": "GitHub Personal Access Token (PAT)",
-  "settings.patDescBefore":
-    "Optional. Raises the API limit from 60/hour to 5,000/hour and unlocks private repositories. ETag ",
-  "settings.patDescAfter": " responses do not consume rate limit.",
-  "settings.patLabel": "Token (stored locally only)",
-  "settings.patPlaceholder": "ghp_... or github_pat_...",
+  "settings.tokensTitle": "Access tokens (optional)",
+  "settings.tokensDesc":
+    "Tokens are stored locally on this device only and help avoid rate limits or access private repositories.",
+  "settings.tokensGithubLabel": "GitHub",
+  "settings.tokensGithubPlaceholder": "ghp_... or github_pat_...",
+  "settings.tokensGitlabLabel": "GitLab",
+  "settings.tokensGitlabPlaceholder": "glpat-...",
+  "settings.tokensCodebergLabel": "Codeberg",
+  "settings.tokensCodebergPlaceholder": "Codeberg token...",
+  "settings.tokensShowAria": "Show {name} token",
+  "settings.tokensHideAria": "Hide {name} token",
+  "settings.tokensSavedToast": "{name} token saved",
+  "settings.tokensClearedToast": "{name} token removed",
+  "settings.tokensSaveError": "Could not save {name} token",
+  "settings.tokensClearError": "Could not remove {name} token",
+  "settings.customHostsTitle": "Custom hosts",
+  "settings.customHostsDesc":
+    "Attach tokens to self-hosted Gitea, Forgejo, or GitLab instances by domain (without protocol or trailing slash).",
+  "settings.customHostsDomainLabel": "Domain",
+  "settings.customHostsDomainPlaceholder": "git.example.org",
+  "settings.customHostsTokenLabel": "Token",
+  "settings.customHostsTokenPlaceholder": "Access token...",
+  "settings.customHostsAddBtn": "Add",
+  "settings.customHostsEmpty": "No custom hosts configured yet.",
+  "settings.customHostsRemoveAria": "Remove token for {host}",
+  "settings.customHostsInvalidDomain":
+    "Enter a valid domain (e.g. git.example.org).",
+  "settings.customHostsEmptyToken": "Enter an access token.",
+  "settings.customHostsAddedToast": "Token saved for {host}",
+  "settings.customHostsRemovedToast": "Removed {host}",
+  "settings.customHostsSaveError": "Could not save custom host",
   "settings.hideToken": "Hide token",
   "settings.showToken": "Show token",
   "settings.saveSettings": "Save settings",
@@ -415,6 +464,10 @@ export const en: TranslationSchema = {
   "settings.vtClearedToast": "VirusTotal API key removed",
   "settings.vtSaveError": "Could not save VirusTotal API key",
   "settings.vtClearError": "Could not remove VirusTotal API key",
+  "settings.sha256Title": "Download integrity (SHA-256)",
+  "settings.verifySha256Title": "Verify SHA-256 checksum on download",
+  "settings.verifySha256Desc":
+    "Automatically validates API digests or SHA256SUMS / .sha256 files when the release includes them. Pauses extraction on mismatch so you can decide.",
   "settings.dataDirTitle": "Local data directory",
   "settings.dataDirDescBefore": "Your state file ",
   "settings.dataDirDescAfter":
@@ -477,8 +530,10 @@ export const en: TranslationSchema = {
     "updates actualizaciones interval intervalo etag 304 notifications notificaciones alerts",
   "settings.kw.virustotal":
     "virus virustotal security seguridad scan api key byok cache quota limit",
+  "settings.kw.checksum":
+    "sha256 sha-256 checksum hash integrity digest verification verify sha256sums security seguridad",
   "settings.kw.pat":
-    "github token pat personal access token private rate limit 304 etag security seguridad",
+    "github gitlab codeberg gitea forgejo self-hosted host domain dominio token pat personal access token private rate limit 304 etag security seguridad",
   "settings.kw.about": "about acerca portdock version info",
   "settings.kw.dataDir":
     "config data directory folder carpeta json local state portdock_state.json open",

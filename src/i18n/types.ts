@@ -145,11 +145,14 @@ export interface TranslationSchema {
   "detail.notChecked": string;
   "detail.lastChecked": string;
   "detail.stage.downloading": string;
+  "detail.stage.verifying": string;
+  "detail.stage.checksumMismatch": string;
   "detail.stage.backingUp": string;
   "detail.stage.extracting": string;
   "detail.stage.completed": string;
   "detail.stage.cancelled": string;
   "detail.stage.error": string;
+  "detail.verifyingSha256": string;
   "detail.tabsAria": string;
   "detail.tabRelease": string;
   "detail.tabReadme": string;
@@ -233,6 +236,25 @@ export interface TranslationSchema {
   "asset.vtOpenWeb": string;
   "asset.vtRateLimitFallback": string;
   "asset.vtErrorFallback": string;
+  "asset.shaVerified": string;
+  "asset.shaVerifiedTitle": string;
+  "asset.shaUnavailable": string;
+  "asset.shaUnavailableTitle": string;
+
+  // SHA-256 mismatch modal
+  "checksum.mismatchTitle": string;
+  "checksum.mismatchSubtitle": string;
+  "checksum.mismatchFileLabel": string;
+  "checksum.mismatchExpectedLabel": string;
+  "checksum.mismatchActualLabel": string;
+  "checksum.mismatchWarningNote": string;
+  "checksum.deleteFile": string;
+  "checksum.deletingFile": string;
+  "checksum.continueAnyway": string;
+  "checksum.continuing": string;
+  "checksum.deletedToastTitle": string;
+  "checksum.deletedToastBody": string;
+  "checksum.discardError": string;
 
   // Download Setup Modal
   "downloadSetup.title": string;
@@ -338,11 +360,34 @@ export interface TranslationSchema {
   "settings.customDirRestored": string;
   "settings.customDirRestoreError": string;
   "settings.pickDirError": string;
-  "settings.patTitle": string;
-  "settings.patDescBefore": string;
-  "settings.patDescAfter": string;
-  "settings.patLabel": string;
-  "settings.patPlaceholder": string;
+  "settings.tokensTitle": string;
+  "settings.tokensDesc": string;
+  "settings.tokensGithubLabel": string;
+  "settings.tokensGithubPlaceholder": string;
+  "settings.tokensGitlabLabel": string;
+  "settings.tokensGitlabPlaceholder": string;
+  "settings.tokensCodebergLabel": string;
+  "settings.tokensCodebergPlaceholder": string;
+  "settings.tokensShowAria": string;
+  "settings.tokensHideAria": string;
+  "settings.tokensSavedToast": string;
+  "settings.tokensClearedToast": string;
+  "settings.tokensSaveError": string;
+  "settings.tokensClearError": string;
+  "settings.customHostsTitle": string;
+  "settings.customHostsDesc": string;
+  "settings.customHostsDomainLabel": string;
+  "settings.customHostsDomainPlaceholder": string;
+  "settings.customHostsTokenLabel": string;
+  "settings.customHostsTokenPlaceholder": string;
+  "settings.customHostsAddBtn": string;
+  "settings.customHostsEmpty": string;
+  "settings.customHostsRemoveAria": string;
+  "settings.customHostsInvalidDomain": string;
+  "settings.customHostsEmptyToken": string;
+  "settings.customHostsAddedToast": string;
+  "settings.customHostsRemovedToast": string;
+  "settings.customHostsSaveError": string;
   "settings.hideToken": string;
   "settings.showToken": string;
   "settings.saveSettings": string;
@@ -364,6 +409,9 @@ export interface TranslationSchema {
   "settings.vtClearedToast": string;
   "settings.vtSaveError": string;
   "settings.vtClearError": string;
+  "settings.sha256Title": string;
+  "settings.verifySha256Title": string;
+  "settings.verifySha256Desc": string;
   "settings.dataDirTitle": string;
   "settings.dataDirDescBefore": string;
   "settings.dataDirDescAfter": string;
@@ -415,6 +463,7 @@ export interface TranslationSchema {
   "settings.kw.tray": string;
   "settings.kw.updates": string;
   "settings.kw.virustotal": string;
+  "settings.kw.checksum": string;
   "settings.kw.pat": string;
   "settings.kw.about": string;
   "settings.kw.dataDir": string;

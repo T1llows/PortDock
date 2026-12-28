@@ -59,12 +59,20 @@ export interface AppearanceSettings {
   secondaryColor: string | null;
 }
 
+export interface ProviderTokens {
+  github: string | null;
+  gitlab: string | null;
+  codeberg: string | null;
+}
+
 export interface AppSettings {
-  githubToken: string | null;
+  providerTokens: ProviderTokens;
+  customHostTokens: Record<string, string>;
   virustotalApiKey: string | null;
   baseInstallDir: string | null;
   autoExtractZip: boolean;
   deleteZipAfterExtract: boolean;
+  verifySha256: boolean;
   themeOnboardingCompleted: boolean;
   downloadSetupCompleted: boolean;
   closeToTray: boolean;
@@ -106,11 +114,19 @@ export type InstallStrategy = "fresh" | "replace" | "backup";
 
 export type DownloadStage =
   | "downloading"
+  | "verifying"
+  | "checksumMismatch"
   | "backingUp"
   | "extracting"
   | "completed"
   | "cancelled"
   | "error";
+
+export type ChecksumVerification =
+  | { status: "verified"; sha256: string }
+  | { status: "mismatch"; expected: string; actual: string }
+  | { status: "unavailable"; actual: string }
+  | { status: "skipped" };
 
 export interface DownloadProgressEvent {
   downloadId: string;
@@ -123,6 +139,7 @@ export interface DownloadProgressEvent {
   percentage: number;
   speedBytesPerSec: number;
   message: string | null;
+  checksum?: ChecksumVerification | null;
 }
 
 export interface ExistingInstallInfo {
@@ -136,6 +153,8 @@ export interface DownloadResult {
   installPath: string;
   backupPath: string | null;
   extracted: boolean;
+  checksum: ChecksumVerification;
+  pendingDownloadId: string | null;
 }
 
 export type VirusTotalScanStatus =

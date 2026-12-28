@@ -28,7 +28,8 @@ PortDock/
 │   │   ├── Sidebar.tsx
 │   │   ├── AddRepoModal.tsx
 │   │   ├── RepoDetail.tsx
-│   │   ├── AssetRow.tsx         # fila de asset con análisis VirusTotal y confirmación
+│   │   ├── AssetRow.tsx         # fila de asset con VirusTotal y badge SHA-256
+│   │   ├── ChecksumMismatchModal.tsx # alerta si falla la verificación SHA-256
 │   │   ├── MarkdownViewer.tsx
 │   │   ├── SettingsView.tsx
 │   │   ├── AppearancePanel.tsx   # Ajustes → Apariencia (temas + colores en vivo)
@@ -67,6 +68,7 @@ PortDock/
         ├── background.rs
         ├── commands.rs
         ├── storage.rs
+        ├── checksum.rs          # resolución y comparación SHA-256 en descargas
         ├── virustotal.rs        # análisis opcional VirusTotal API v3 + caché 24h
         ├── archive.rs
         ├── downloader.rs
@@ -176,7 +178,9 @@ pub trait ReleaseProvider: Send + Sync {
 | `get_data_dir_path` | — | `String` | Devuelve la ruta absoluta del directorio local de datos. |
 | `get_default_install_dir` | — | `String` | Resuelve la carpeta base por defecto `<Desktop>/PortDock_Ports`. |
 | `check_existing_installation` | `repoId: String` | `ExistingInstallInfo` | Verifica si la carpeta de instalación del port ya tiene archivos. |
-| `download_and_install_asset` | `downloadId`, `repoId`, `releaseTag`, `assetName`, `downloadUrl`, `assetSize`, `strategy` | `DownloadResult` | Descarga en streaming, opcionalmente respalda, extrae `.zip` y actualiza el estado. |
+| `download_and_install_asset` | `downloadId`, `repoId`, `releaseTag`, `assetName`, `downloadUrl`, `assetSize`, `strategy` | `DownloadResult` | Descarga en streaming con hash `SHA-256` opcional, pausa si hay `Mismatch`, respalda, extrae `.zip` y actualiza el estado. |
+| `confirm_pending_download` | `downloadId: String` | `DownloadResult` | Continúa la instalación/extracción de una descarga pausada por `Mismatch` bajo riesgo del usuario. |
+| `discard_pending_download` | `downloadId: String` | `()` | Descarta una descarga pausada por `Mismatch` y elimina el archivo temporal. |
 | `cancel_download` | `downloadId: String` | `()` | Señaliza cancelación para una descarga activa. |
 | `open_repo_folder` | `id: String` | `String` | Crea (si no existe) y abre la carpeta del port en el explorador del SO. |
 | `list_repo_executables` | `id: String` | `Vec<String>` | Escanea la carpeta del port (profundidad 3) buscando ejecutables candidatos. |
@@ -224,11 +228,17 @@ pub trait ReleaseProvider: Send + Sync {
       }
     ],
     "settings": {
-      "githubToken": null,
+      "providerTokens": {
+        "github": null,
+        "gitlab": null,
+        "codeberg": null
+      },
+      "customHostTokens": {},
       "virustotalApiKey": null,
       "baseInstallDir": null,
       "autoExtractZip": true,
       "deleteZipAfterExtract": true,
+      "verifySha256": true,
       "themeOnboardingCompleted": false,
       "downloadSetupCompleted": false,
       "closeToTray": true,
@@ -420,8 +430,53 @@ npm run tauri build
 
 - **`.settings-view` (`src/styles/app.css`):** añadido `width: 100%`, `margin: 0 auto` y ajustado `max-width: 980px` (igual que `.detail-panel`) para centrar horizontalmente el panel de Ajustes al maximizar la ventana.
 
-## 16. Pendientes — Próximas fases
+## 16. Verificación opcional de integridad SHA-256 (v0.3.0)
 
-- Verificación opcional de checksums (`SHA-256`) si la release incluye archivos `.sha256` o digests.
-- Tokens opcionales por proveedor/host (hoy el PAT en Ajustes aplica solo a GitHub).
-- Selector de imagen de fondo desde Ajustes (hoy se configura en `theme.css`).
+- **Backend en Rust (`src-tauri/src/checksum.rs`, `downloader.rs`, `storage.rs`, `commands.rs`, `lib.rs`):**
+  - Añadido `sha2 = "0.11"` en `src-tauri/Cargo.toml` (ya presente en `Cargo.lock`) para calcular el hash `SHA-256` en streaming durante la escritura del archivo descargado (sin cargarlo en RAM).
+  - Ajuste persistente `verify_sha256: bool` (`verifySha256` en JSON, `#[serde(default = "default_true")]`, activo por defecto).
+  - **Resolución del hash esperado (en orden de prioridad):**
+    1. Campo `digest` del `AssetInfo` (ej. `sha256:<64-hex>` en GitHub Releases).
+    2. Búsqueda automática de hasta 5 assets compatibles (< 1 MB) de la misma release priorizando `<asset>.sha256`, `*sha256sum*`, `checksums.txt`/`sha256.txt` y otros `*.sha256`. Descarga en memoria con timeout de 15 s y parsea formatos GNU coreutils, BSD/OpenSSL, invertido y hash simple (solo para archivos por asset), emparejando nombre exacto o basename.
+  - **Resultado tipado `ChecksumVerification`:** `Verified { sha256 }`, `Mismatch { expected, actual }`, `Unavailable { actual }` y `Skipped` (comparación case-insensitive).
+  - **Pausa ante `Mismatch`:** detiene la copia/backup/extracción `.zip`, guarda `PendingChecksumInstall` en `AppState::pending_checksum_installs` y emite `DownloadStage::ChecksumMismatch` con ambos hashes. Nuevos comandos Tauri `confirm_pending_download` y `discard_pending_download`.
+  - `DownloadOutcome::MismatchPaused` usa `Box<PendingChecksumInstall>` para mantener el tamaño del enum optimizado (`clippy::large-enum-variant`).
+- **Frontend — Ajustes, descarga, modal e i18n:**
+  - **Ajustes → Seguridad (`src/components/SettingsView.tsx`):** nueva tarjeta `#setting-checksum` con interruptor **"Verificar checksum SHA-256 al descargar"** indexado en el buscador interno.
+  - **Flujo de descarga (`src/components/RepoDetail.tsx`, `AssetRow.tsx`, `App.tsx`, `src/styles/animations.css`, `app.css`):**
+    - Estado `"Verificando SHA-256..."` con barrido sutil `.download-card.is-verifying` y `.sha-verify-pulse` (respeta `.app-paused` y `prefers-reduced-motion`).
+    - Badge verde discreto `"SHA-256 verificado"` (tooltip con hash corto) en la tarjeta completada y en la fila del asset.
+    - Sin error intrusivo cuando la release no incluye checksum (pill neutro `"Sin checksum"` en la tarjeta de descarga con tooltip del hash calculado).
+    - Modal `ChecksumMismatchModal.tsx` comparando hash esperado vs. calculado en fuente monospace (`word-break: break-all`) con botones **"Eliminar archivo"** (recomendado) y **"Continuar igualmente"**.
+  - **i18n (`src/i18n/types.ts`, `es.ts`, `en.ts`):** todas las claves nuevas traducidas en español e inglés respetando `TranslationSchema`.
+- **Verificación:**
+  - `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`: ✅ OK
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (VS 18 BuildTools): ✅ OK
+  - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: ✅ OK
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **46 passed, 0 failed** (incluye 5 nuevos tests de `checksum.rs` y validación de `verify_sha256` en `storage.rs`)
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.10s`)
+  - Búsqueda de colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - **Sin `git push`.**
+
+## 17. Tokens opcionales por proveedor y host personalizado
+
+- **Backend en Rust (`src-tauri/src/storage.rs`, `providers/mod.rs`, `github.rs`, `gitlab.rs`, `gitea.rs`, `commands.rs`, `downloader.rs`, `checksum.rs`):**
+  - Nuevo struct `ProviderTokens` (`github`, `gitlab`, `codeberg`) y mapa `custom_host_tokens: HashMap<String, String>` en `AppSettings` (con `#[serde(default)]`).
+  - **Retrocompatibilidad y migración automática:** el campo heredado `github_token` se mantiene con `#[serde(default, skip_serializing)]`; al cargar `portdock_state.json` (o al guardar en `save_settings`), `normalize_and_migrate_tokens()` migra `githubToken` hacia `provider_tokens.github` cuando este está vacío, normaliza las claves de `custom_host_tokens` con `normalize_host` (sin protocolo, `www.`, path ni barra final, en minúsculas) y no vuelve a serializar `githubToken`.
+  - **Sin fugas en logs ni errores:** `fmt::Debug` personalizado en `ProviderTokens` y `AppSettings` redacta todos los secretos como `"[REDACTED]"` (solo expone los nombres de dominio en `custom_host_tokens`, nunca los tokens).
+  - **Resolución automática de token y header (`auth_header_for_provider` + `url_matches_repo_host`):**
+    - GitHub (`github.com` / `api.github.com`) → `Authorization: Bearer <token>`
+    - GitLab (`gitlab.com` o self-hosted vía `custom_host_tokens`) → `PRIVATE-TOKEN: <token>`
+    - Codeberg / Gitea / Forgejo (`codeberg.org` o self-hosted vía `custom_host_tokens`) → `Authorization: token <token>`
+  - Los tokens integrados nunca se envían a hosts externos o de terceros; en descargas y lectura de archivos checksum (`.sha256` / `SHA256SUMS`) el header solo se adjunta si el host de la URL coincide con el host del repositorio.
+  - `check_single_repo`, `fetch_repo_readme` y `download_and_install_asset` resuelven el token vía `AppSettings::resolve_token_for`.
+- **Frontend — Ajustes → Seguridad e i18n (`src/components/SettingsView.tsx`, `src/types/index.ts`, `src/App.tsx`, `src/styles/app.css`, `src/i18n/types.ts`, `es.ts`, `en.ts`):**
+  - Reemplazada la tarjeta única de PAT de GitHub por **"Tokens de acceso (opcionales)"** con filas independientes (input password, mostrar/ocultar, **Guardar** y **Limpiar**) para **GitHub**, **GitLab** y **Codeberg**.
+  - Subsección compacta **"Hosts personalizados"** para agregar/listar/revelar/eliminar pares `dominio` + `token` (útil para instancias propias de Gitea, Forgejo o GitLab), con normalización y validación de dominio.
+  - Nota breve aclarando que los tokens solo se guardan localmente y sirven para evitar rate-limits o acceder a repos privados.
+  - Claves completas en `es.ts` y `en.ts` respetando `TranslationSchema` y estilos responsivos en `app.css` usando únicamente `var(--token)` (sin colores hex literales).
+
+## 18. Estado de mejoras completadas
+
+- [x] Verificación opcional de integridad SHA-256 en descargas (Sección 16).
+- [x] Tokens opcionales por proveedor y por host personalizado (Sección 17).

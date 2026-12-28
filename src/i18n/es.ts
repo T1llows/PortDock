@@ -160,11 +160,14 @@ export const es: TranslationSchema = {
   "detail.notChecked": "Sin consultar",
   "detail.lastChecked": "Última comprobación",
   "detail.stage.downloading": "Descargando",
+  "detail.stage.verifying": "Verificando",
+  "detail.stage.checksumMismatch": "Checksum inválido",
   "detail.stage.backingUp": "Guardando backup",
   "detail.stage.extracting": "Descomprimiendo",
   "detail.stage.completed": "Completado",
   "detail.stage.cancelled": "Cancelado",
   "detail.stage.error": "Error",
+  "detail.verifyingSha256": "Verificando SHA-256...",
   "detail.tabsAria": "Secciones del repositorio",
   "detail.tabRelease": "Release actual y descargas",
   "detail.tabReadme": "README",
@@ -264,6 +267,27 @@ export const es: TranslationSchema = {
   "asset.vtRateLimitFallback":
     "Límite de la API gratuita de VirusTotal (4 req/min) alcanzado. Espera unos segundos.",
   "asset.vtErrorFallback": "No se pudo completar el análisis en VirusTotal.",
+  "asset.shaVerified": "SHA-256 verificado",
+  "asset.shaVerifiedTitle": "Integridad verificada · SHA-256: {hash}",
+  "asset.shaUnavailable": "Sin checksum",
+  "asset.shaUnavailableTitle": "La release no incluye checksum · SHA-256 calculado: {hash}",
+
+  // SHA-256 mismatch modal
+  "checksum.mismatchTitle": "La verificación SHA-256 falló",
+  "checksum.mismatchSubtitle":
+    "El hash calculado del archivo descargado no coincide con el checksum esperado de la release. La extracción automática se detuvo por seguridad.",
+  "checksum.mismatchFileLabel": "Archivo descargado",
+  "checksum.mismatchExpectedLabel": "SHA-256 esperado (release)",
+  "checksum.mismatchActualLabel": "SHA-256 calculado (archivo)",
+  "checksum.mismatchWarningNote":
+    "Esto puede indicar una descarga corrupta o un archivo alterado. Se recomienda eliminarlo y volver a descargarlo.",
+  "checksum.deleteFile": "Eliminar archivo",
+  "checksum.deletingFile": "Eliminando...",
+  "checksum.continueAnyway": "Continuar igualmente",
+  "checksum.continuing": "Continuando...",
+  "checksum.deletedToastTitle": "Archivo eliminado",
+  "checksum.deletedToastBody": "Se eliminó {asset} porque su SHA-256 no coincidía.",
+  "checksum.discardError": "No se pudo eliminar el archivo temporal.",
 
   // Download Setup Modal
   "downloadSetup.title": "Configurar descargas",
@@ -392,12 +416,38 @@ export const es: TranslationSchema = {
   "settings.customDirRestored": "Carpeta restaurada al valor base",
   "settings.customDirRestoreError": "No se pudo restaurar la carpeta",
   "settings.pickDirError": "No se pudo abrir el selector de carpeta.",
-  "settings.patTitle": "GitHub Personal Access Token (PAT)",
-  "settings.patDescBefore":
-    "Opcional. Aumenta el límite de peticiones de 60/hora a 5.000/hora y permite consultar releases de repositorios privados. Las respuestas ",
-  "settings.patDescAfter": " con ETag no consumen rate limit.",
-  "settings.patLabel": "Token (se guarda solo en tu equipo)",
-  "settings.patPlaceholder": "ghp_... o github_pat_...",
+  "settings.tokensTitle": "Tokens de acceso (opcionales)",
+  "settings.tokensDesc":
+    "Los tokens solo se guardan localmente en tu equipo y sirven para evitar rate-limits o acceder a repositorios privados.",
+  "settings.tokensGithubLabel": "GitHub",
+  "settings.tokensGithubPlaceholder": "ghp_... o github_pat_...",
+  "settings.tokensGitlabLabel": "GitLab",
+  "settings.tokensGitlabPlaceholder": "glpat-...",
+  "settings.tokensCodebergLabel": "Codeberg",
+  "settings.tokensCodebergPlaceholder": "Token de Codeberg...",
+  "settings.tokensShowAria": "Mostrar token de {name}",
+  "settings.tokensHideAria": "Ocultar token de {name}",
+  "settings.tokensSavedToast": "Token de {name} guardado",
+  "settings.tokensClearedToast": "Token de {name} eliminado",
+  "settings.tokensSaveError": "No se pudo guardar el token de {name}",
+  "settings.tokensClearError": "No se pudo eliminar el token de {name}",
+  "settings.customHostsTitle": "Hosts personalizados",
+  "settings.customHostsDesc":
+    "Asocia tokens a instancias propias de Gitea, Forgejo o GitLab por dominio (sin protocolo ni barra final).",
+  "settings.customHostsDomainLabel": "Dominio",
+  "settings.customHostsDomainPlaceholder": "git.ejemplo.org",
+  "settings.customHostsTokenLabel": "Token",
+  "settings.customHostsTokenPlaceholder": "Token de acceso...",
+  "settings.customHostsAddBtn": "Agregar",
+  "settings.customHostsEmpty":
+    "No hay hosts personalizados configurados todavía.",
+  "settings.customHostsRemoveAria": "Eliminar token para {host}",
+  "settings.customHostsInvalidDomain":
+    "Introduce un dominio válido (ej. git.ejemplo.org).",
+  "settings.customHostsEmptyToken": "Introduce un token de acceso.",
+  "settings.customHostsAddedToast": "Token guardado para {host}",
+  "settings.customHostsRemovedToast": "Host {host} eliminado",
+  "settings.customHostsSaveError": "No se pudo guardar el host personalizado",
   "settings.hideToken": "Ocultar token",
   "settings.showToken": "Mostrar token",
   "settings.saveSettings": "Guardar ajustes",
@@ -422,6 +472,10 @@ export const es: TranslationSchema = {
   "settings.vtClearedToast": "API key de VirusTotal eliminada",
   "settings.vtSaveError": "No se pudo guardar la API key de VirusTotal",
   "settings.vtClearError": "No se pudo eliminar la API key de VirusTotal",
+  "settings.sha256Title": "Integridad de descargas (SHA-256)",
+  "settings.verifySha256Title": "Verificar checksum SHA-256 al descargar",
+  "settings.verifySha256Desc":
+    "Valida automáticamente digests de la API o archivos SHA256SUMS / .sha256 cuando la release los incluye. Si no coinciden, detiene la extracción para que decidas.",
   "settings.dataDirTitle": "Directorio de datos local",
   "settings.dataDirDescBefore": "El archivo ",
   "settings.dataDirDescAfter":
@@ -485,8 +539,10 @@ export const es: TranslationSchema = {
     "actualizaciones updates intervalo interval etag 304 notificaciones notifications avisos alertas",
   "settings.kw.virustotal":
     "virus virustotal seguridad security scan analizar api key byok cache caché cuota limite",
+  "settings.kw.checksum":
+    "sha256 sha-256 checksum hash integridad digest verificacion verify sha256sums seguridad security",
   "settings.kw.pat":
-    "github token pat personal access token privacidad privado rate limit 304 etag seguridad security",
+    "github gitlab codeberg gitea forgejo self-hosted host dominio domain token pat personal access token privacidad privado rate limit 304 etag seguridad security",
   "settings.kw.about":
     "acerca about portdock version versión informacion info",
   "settings.kw.dataDir":

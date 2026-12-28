@@ -1,16 +1,16 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use reqwest::header::{AUTHORIZATION, ETAG, IF_NONE_MATCH, USER_AGENT};
+use reqwest::header::{ETAG, IF_NONE_MATCH, USER_AGENT};
 use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 
 use super::{
-    decode_base64, AssetInfo, FetchReadmeResult, FetchReleasesResult, ProviderError, ProviderKind,
-    ReadmeInfo, ReleaseInfo, ReleaseProvider,
+    auth_header_for_provider, decode_base64, AssetInfo, FetchReadmeResult, FetchReleasesResult,
+    ProviderError, ProviderKind, ReadmeInfo, ReleaseInfo, ReleaseProvider,
 };
 
 const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
-const USER_AGENT_VALUE: &str = "PortDock/0.1.0";
+const USER_AGENT_VALUE: &str = concat!("PortDock/", env!("CARGO_PKG_VERSION"));
 const GITHUB_API_VERSION: &str = "2022-11-28";
 
 /// [`ReleaseProvider`] implementation for the GitHub REST API v3.
@@ -35,8 +35,10 @@ impl GitHubProvider {
     }
 
     fn apply_auth(req: reqwest::RequestBuilder, token: Option<&str>) -> reqwest::RequestBuilder {
-        if let Some(t) = token.map(str::trim).filter(|t| !t.is_empty()) {
-            req.header(AUTHORIZATION, format!("Bearer {t}"))
+        if let Some((name, value)) =
+            token.and_then(|t| auth_header_for_provider(&ProviderKind::GitHub, t))
+        {
+            req.header(name, value)
         } else {
             req
         }

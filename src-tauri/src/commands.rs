@@ -9,12 +9,13 @@ use tauri::{AppHandle, State};
 use uuid::Uuid;
 
 use crate::downloader::{
-    dir_has_contents, download_and_install, resolve_base_install_dir, resolve_default_install_dir,
-    resolve_repo_install_dir, DownloadRequest, DownloadResult, InstallStrategy,
+    dir_has_contents, download_and_install, finalize_install, resolve_base_install_dir,
+    resolve_default_install_dir, resolve_repo_install_dir, DownloadOutcome, DownloadRequest,
+    DownloadResult, InstallStrategy, PendingChecksumInstall,
 };
 use crate::providers::{
-    parse_repo_input, FetchReadmeResult, FetchReleasesResult, ProviderKind, ProviderRegistry,
-    ReadmeInfo, ReleaseInfo,
+    parse_repo_input, FetchReadmeResult, FetchReleasesResult, ProviderRegistry, ReadmeInfo,
+    ReleaseInfo,
 };
 use crate::storage::{
     clamp_check_interval, compute_has_update, effective_language, normalize_language, AppSettings,
@@ -29,6 +30,7 @@ pub struct AppState {
     pub providers: ProviderRegistry,
     pub store: Mutex<AppStore>,
     pub active_downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    pub pending_checksum_installs: Mutex<HashMap<String, PendingChecksumInstall>>,
     /// Wakes the background checker when interval/enable settings change.
     pub settings_changed: Arc<tokio::sync::Notify>,
     pub vt_cache: Mutex<VirusTotalCache>,
@@ -263,11 +265,9 @@ pub(crate) async fn check_single_repo(
             .find(|r| r.id == id)
             .ok_or_else(|| "Repositorio no encontrado".to_string())?;
 
-        let token = if target.provider == ProviderKind::GitHub {
-            store.settings.github_token.clone()
-        } else {
-            None
-        };
+        let token = store
+            .settings
+            .resolve_token_for(&target.provider, &target.base_url);
 
         (
             target.provider.clone(),
@@ -432,11 +432,9 @@ pub async fn fetch_repo_readme(
             None
         };
 
-        let token = if target.provider == ProviderKind::GitHub {
-            store.settings.github_token.clone()
-        } else {
-            None
-        };
+        let token = store
+            .settings
+            .resolve_token_for(&target.provider, &target.base_url);
 
         (
             target.provider.clone(),
@@ -613,11 +611,10 @@ pub fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
-    let normalized = AppSettings {
-        github_token: settings
-            .github_token
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty()),
+    let mut normalized = AppSettings {
+        github_token: settings.github_token,
+        provider_tokens: settings.provider_tokens,
+        custom_host_tokens: settings.custom_host_tokens,
         virustotal_api_key: settings
             .virustotal_api_key
             .map(|k| k.trim().to_string())
@@ -628,6 +625,7 @@ pub fn save_settings(
             .filter(|d| !d.is_empty()),
         auto_extract_zip: settings.auto_extract_zip,
         delete_zip_after_extract: settings.delete_zip_after_extract,
+        verify_sha256: settings.verify_sha256,
         theme_onboarding_completed: settings.theme_onboarding_completed,
         download_setup_completed: settings.download_setup_completed,
         close_to_tray: settings.close_to_tray,
@@ -640,6 +638,7 @@ pub fn save_settings(
         language: normalize_language(settings.language.as_deref()),
         language_onboarding_completed: settings.language_onboarding_completed,
     };
+    normalized.normalize_and_migrate_tokens();
 
     let mut store = state
         .store
@@ -812,7 +811,7 @@ pub async fn download_and_install_asset(
     asset_size: u64,
     strategy: InstallStrategy,
 ) -> Result<DownloadResult, String> {
-    let req = {
+    let (req, current_repo_clone, target_install_dir_str) = {
         let store = state
             .store
             .lock()
@@ -826,8 +825,21 @@ pub async fn download_and_install_asset(
 
         let base_install_dir = resolve_base_install_dir(&app, &store.settings);
         let target_install_dir = resolve_repo_install_dir(&app, &store.settings, target);
+        let target_install_dir_str = target_install_dir.to_string_lossy().to_string();
 
-        DownloadRequest {
+        let matched_release = target
+            .cached_releases
+            .iter()
+            .find(|r| r.tag_name == release_tag);
+        let release_assets = matched_release
+            .map(|r| r.assets.clone())
+            .unwrap_or_default();
+        let asset_digest = release_assets
+            .iter()
+            .find(|a| a.download_url == download_url || a.name == asset_name)
+            .and_then(|a| a.digest.clone());
+
+        let request = DownloadRequest {
             download_id: download_id.clone(),
             repo_id: target.id.clone(),
             repo_name: target.repo.clone(),
@@ -841,8 +853,17 @@ pub async fn download_and_install_asset(
             target_install_dir,
             auto_extract_zip: store.settings.auto_extract_zip,
             delete_zip_after_extract: store.settings.delete_zip_after_extract,
-            github_token: store.settings.github_token.clone(),
-        }
+            verify_sha256: store.settings.verify_sha256,
+            asset_digest,
+            release_assets,
+            provider: target.provider.clone(),
+            repo_base_url: target.base_url.clone(),
+            auth_token: store
+                .settings
+                .resolve_token_for(&target.provider, &target.base_url),
+        };
+
+        (request, target.clone(), target_install_dir_str)
     };
 
     let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -855,6 +876,102 @@ pub async fn download_and_install_asset(
     }
 
     let result = download_and_install(app, req, cancel_flag).await;
+
+    if let Ok(mut active) = state.active_downloads.lock() {
+        active.remove(&download_id);
+    }
+
+    let (install_path, backup_path, extracted, checksum) = match result? {
+        DownloadOutcome::MismatchPaused { pending } => {
+            let pending = *pending;
+            let checksum = pending.checksum.clone();
+            let mut pending_map = state
+                .pending_checksum_installs
+                .lock()
+                .map_err(|_| "Registro de descargas pendientes bloqueado".to_string())?;
+            pending_map.insert(download_id.clone(), pending);
+
+            return Ok(DownloadResult {
+                repo: current_repo_clone,
+                install_path: target_install_dir_str,
+                backup_path: None,
+                extracted: false,
+                checksum,
+                pending_download_id: Some(download_id),
+            });
+        }
+        DownloadOutcome::Completed {
+            install_path,
+            backup_path,
+            extracted,
+            checksum,
+        } => (install_path, backup_path, extracted, checksum),
+    };
+
+    let updated_repo = {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+        let target = store
+            .repositories
+            .iter_mut()
+            .find(|r| r.id == repo_id)
+            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+        target.installed_version = Some(release_tag);
+        target.has_update = compute_has_update(
+            target.installed_version.as_deref(),
+            target.latest_version.as_deref(),
+        );
+        target.install_path = Some(install_path.clone());
+
+        let updated = target.clone();
+        state.storage.save(&store)?;
+        updated
+    };
+
+    Ok(DownloadResult {
+        repo: updated_repo,
+        install_path,
+        backup_path,
+        extracted,
+        checksum,
+        pending_download_id: None,
+    })
+}
+
+#[tauri::command]
+pub async fn confirm_pending_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    download_id: String,
+) -> Result<DownloadResult, String> {
+    let pending = {
+        let mut pending_map = state
+            .pending_checksum_installs
+            .lock()
+            .map_err(|_| "Registro de descargas pendientes bloqueado".to_string())?;
+        pending_map
+            .remove(&download_id)
+            .ok_or_else(|| "Descarga pendiente no encontrada".to_string())?
+    };
+
+    let repo_id = pending.repo_id.clone();
+    let release_tag = pending.release_tag.clone();
+    let checksum = pending.checksum.clone();
+
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = state
+            .active_downloads
+            .lock()
+            .map_err(|_| "Registro de descargas bloqueado".to_string())?;
+        active.insert(download_id.clone(), Arc::clone(&cancel_flag));
+    }
+
+    let result = finalize_install(app, pending, cancel_flag).await;
 
     if let Ok(mut active) = state.active_downloads.lock() {
         active.remove(&download_id);
@@ -891,7 +1008,36 @@ pub async fn download_and_install_asset(
         install_path,
         backup_path,
         extracted,
+        checksum,
+        pending_download_id: None,
     })
+}
+
+#[tauri::command]
+pub async fn discard_pending_download(
+    state: State<'_, AppState>,
+    download_id: String,
+) -> Result<(), String> {
+    let pending = {
+        let mut pending_map = state
+            .pending_checksum_installs
+            .lock()
+            .map_err(|_| "Registro de descargas pendientes bloqueado".to_string())?;
+        pending_map.remove(&download_id)
+    };
+
+    if let Some(p) = pending {
+        if let Err(err) = tokio::fs::remove_file(&p.staged_file_path).await {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                return Err(format!(
+                    "No se pudo eliminar el archivo temporal {}: {err}",
+                    p.staged_file_path.display()
+                ));
+            }
+        }
+    }
+
+    Ok(())
 }
 
 #[tauri::command]

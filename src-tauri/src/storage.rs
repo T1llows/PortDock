@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -114,12 +116,116 @@ fn is_hex_color(value: &str) -> bool {
         && value.chars().skip(1).all(|c| c.is_ascii_hexdigit())
 }
 
+/// Optional Personal Access Tokens for built-in release hosting platforms.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderTokens {
+    #[serde(default)]
+    pub github: Option<String>,
+    #[serde(default)]
+    pub gitlab: Option<String>,
+    #[serde(default)]
+    pub codeberg: Option<String>,
+}
+
+impl fmt::Debug for ProviderTokens {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProviderTokens")
+            .field("github", &self.github.as_ref().map(|_| "[REDACTED]"))
+            .field("gitlab", &self.gitlab.as_ref().map(|_| "[REDACTED]"))
+            .field("codeberg", &self.codeberg.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
+}
+
+fn clean_token(value: Option<String>) -> Option<String> {
+    value
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+impl ProviderTokens {
+    /// Trims each token and converts empty/whitespace-only entries to `None`.
+    pub fn normalized(self) -> Self {
+        Self {
+            github: clean_token(self.github),
+            gitlab: clean_token(self.gitlab),
+            codeberg: clean_token(self.codeberg),
+        }
+    }
+}
+
+/// Normalizes a domain/host (strips scheme, `www.`, path/query/fragment, trailing `/`, lowercases).
+/// Returns `None` for invalid or empty hosts.
+pub fn normalize_host(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let without_scheme = if let Some((scheme, rest)) = trimmed.split_once("://") {
+        if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+            rest
+        } else {
+            return None;
+        }
+    } else {
+        trimmed
+    };
+
+    let host_part = without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('/');
+
+    let host_no_www = if host_part.len() >= 4 && host_part[..4].eq_ignore_ascii_case("www.") {
+        &host_part[4..]
+    } else {
+        host_part
+    };
+
+    let lower = host_no_www.to_ascii_lowercase();
+    if lower.is_empty()
+        || lower.starts_with('.')
+        || lower.ends_with('.')
+        || lower.contains(char::is_whitespace)
+        || lower.contains('@')
+        || lower.chars().any(char::is_control)
+        || !lower.chars().any(|c| c.is_ascii_alphanumeric())
+    {
+        return None;
+    }
+
+    Some(lower)
+}
+
+/// Normalizes custom host token map keys via [`normalize_host`] and drops invalid hosts or empty tokens.
+pub fn normalize_custom_host_tokens(map: HashMap<String, String>) -> HashMap<String, String> {
+    let mut normalized = HashMap::new();
+    for (raw_host, raw_token) in map {
+        let Some(host) = normalize_host(&raw_host) else {
+            continue;
+        };
+        let Some(token) = clean_token(Some(raw_token)) else {
+            continue;
+        };
+        normalized.insert(host, token);
+    }
+    normalized
+}
+
 /// Application settings stored outside the repository in the OS app data directory.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
-    #[serde(default)]
+    /// Legacy GitHub PAT field kept only to migrate old `portdock_state.json` files.
+    #[serde(default, skip_serializing)]
     pub github_token: Option<String>,
+    #[serde(default)]
+    pub provider_tokens: ProviderTokens,
+    #[serde(default)]
+    pub custom_host_tokens: HashMap<String, String>,
     #[serde(default)]
     pub virustotal_api_key: Option<String>,
     #[serde(default)]
@@ -128,6 +234,8 @@ pub struct AppSettings {
     pub auto_extract_zip: bool,
     #[serde(default = "default_delete_zip_after_extract")]
     pub delete_zip_after_extract: bool,
+    #[serde(default = "default_true")]
+    pub verify_sha256: bool,
     #[serde(default)]
     pub theme_onboarding_completed: bool,
     #[serde(default)]
@@ -154,14 +262,118 @@ pub struct AppSettings {
     pub language_onboarding_completed: bool,
 }
 
+impl fmt::Debug for AppSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut custom_hosts: Vec<&str> =
+            self.custom_host_tokens.keys().map(String::as_str).collect();
+        custom_hosts.sort_unstable();
+        f.debug_struct("AppSettings")
+            .field(
+                "github_token",
+                &self.github_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("provider_tokens", &self.provider_tokens)
+            .field("custom_host_tokens", &custom_hosts)
+            .field(
+                "virustotal_api_key",
+                &self.virustotal_api_key.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("base_install_dir", &self.base_install_dir)
+            .field("auto_extract_zip", &self.auto_extract_zip)
+            .field("delete_zip_after_extract", &self.delete_zip_after_extract)
+            .field("verify_sha256", &self.verify_sha256)
+            .field(
+                "theme_onboarding_completed",
+                &self.theme_onboarding_completed,
+            )
+            .field("download_setup_completed", &self.download_setup_completed)
+            .field("close_to_tray", &self.close_to_tray)
+            .field("minimize_to_tray", &self.minimize_to_tray)
+            .field("background_check_enabled", &self.background_check_enabled)
+            .field("check_interval_minutes", &self.check_interval_minutes)
+            .field("notifications_enabled", &self.notifications_enabled)
+            .field("appearance", &self.appearance)
+            .field("language", &self.language)
+            .field(
+                "language_onboarding_completed",
+                &self.language_onboarding_completed,
+            )
+            .finish()
+    }
+}
+
+impl AppSettings {
+    /// Normalizes all provider/custom-host tokens and migrates legacy `github_token`
+    /// into `provider_tokens.github` when the new field is not already set.
+    pub fn normalize_and_migrate_tokens(&mut self) {
+        self.provider_tokens = std::mem::take(&mut self.provider_tokens).normalized();
+        self.custom_host_tokens =
+            normalize_custom_host_tokens(std::mem::take(&mut self.custom_host_tokens));
+
+        if self.provider_tokens.github.is_none() {
+            if let Some(legacy) = clean_token(self.github_token.take()) {
+                self.provider_tokens.github = Some(legacy);
+            }
+        }
+        self.github_token = None;
+    }
+
+    /// Resolves the optional authentication token for the given provider and base URL.
+    /// Built-in provider tokens are only returned for their official domains; custom/self-hosted
+    /// instances strictly match `custom_host_tokens` by normalized domain.
+    pub fn resolve_token_for(&self, provider: &ProviderKind, base_url: &str) -> Option<String> {
+        let host =
+            normalize_host(base_url).or_else(|| normalize_host(provider.default_base_url()))?;
+
+        let custom_match = || {
+            self.custom_host_tokens
+                .get(&host)
+                .map(|t| t.trim())
+                .filter(|t| !t.is_empty())
+                .map(ToOwned::to_owned)
+        };
+
+        match host.as_str() {
+            "github.com" => self
+                .provider_tokens
+                .github
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(custom_match),
+            "gitlab.com" => self
+                .provider_tokens
+                .gitlab
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(custom_match),
+            "codeberg.org" => self
+                .provider_tokens
+                .codeberg
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(custom_match),
+            _ => custom_match(),
+        }
+    }
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             github_token: None,
+            provider_tokens: ProviderTokens::default(),
+            custom_host_tokens: HashMap::new(),
             virustotal_api_key: None,
             base_install_dir: None,
             auto_extract_zip: true,
             delete_zip_after_extract: true,
+            verify_sha256: true,
             theme_onboarding_completed: false,
             download_setup_completed: false,
             close_to_tray: true,
@@ -250,8 +462,10 @@ impl Storage {
         let raw = fs::read_to_string(&self.file_path)
             .map_err(|e| format!("No se pudo leer {}: {e}", self.file_path.display()))?;
 
-        serde_json::from_str::<AppStore>(&raw)
-            .map_err(|e| format!("No se pudo parsear {}: {e}", self.file_path.display()))
+        let mut store = serde_json::from_str::<AppStore>(&raw)
+            .map_err(|e| format!("No se pudo parsear {}: {e}", self.file_path.display()))?;
+        store.settings.normalize_and_migrate_tokens();
+        Ok(store)
     }
 
     pub fn save(&self, store: &AppStore) -> Result<(), String> {
@@ -281,6 +495,7 @@ mod tests {
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy settings parse");
         assert!(!parsed.delete_zip_after_extract);
         assert!(parsed.auto_extract_zip);
+        assert!(parsed.verify_sha256);
         assert!(!parsed.theme_onboarding_completed);
         assert!(!parsed.download_setup_completed);
         assert!(parsed.close_to_tray);
@@ -413,5 +628,146 @@ mod tests {
         assert_eq!(reloaded.settings.appearance.preset_id, "carbon");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_github_token_migrates_and_is_not_reserialized() {
+        let legacy = r#"{
+            "githubToken": "  ghp_legacy_secret  ",
+            "baseInstallDir": null
+        }"#;
+        let mut parsed: AppSettings = serde_json::from_str(legacy).expect("legacy settings parse");
+        parsed.normalize_and_migrate_tokens();
+        assert_eq!(
+            parsed.provider_tokens.github.as_deref(),
+            Some("ghp_legacy_secret")
+        );
+        assert_eq!(parsed.github_token, None);
+
+        let serialized = serde_json::to_string(&parsed).expect("serialize migrated settings");
+        assert!(!serialized.contains("githubToken"));
+        assert!(serialized.contains("providerTokens"));
+        assert!(serialized.contains("customHostTokens"));
+    }
+
+    #[test]
+    fn explicit_github_token_wins_over_legacy_field() {
+        let json = r#"{
+            "githubToken": "ghp_old",
+            "providerTokens": { "github": "ghp_new", "gitlab": "glpat_1" }
+        }"#;
+        let mut parsed: AppSettings = serde_json::from_str(json).expect("settings parse");
+        parsed.normalize_and_migrate_tokens();
+        assert_eq!(parsed.provider_tokens.github.as_deref(), Some("ghp_new"));
+        assert_eq!(parsed.provider_tokens.gitlab.as_deref(), Some("glpat_1"));
+        assert_eq!(parsed.github_token, None);
+    }
+
+    #[test]
+    fn normalize_host_handles_urls_and_rejects_invalid() {
+        assert_eq!(
+            normalize_host("https://Git.Midominio.com/subpath/").as_deref(),
+            Some("git.midominio.com")
+        );
+        assert_eq!(
+            normalize_host("http://www.git.example.org:3000/").as_deref(),
+            Some("git.example.org:3000")
+        );
+        assert_eq!(
+            normalize_host("  codeberg.org/  ").as_deref(),
+            Some("codeberg.org")
+        );
+        assert_eq!(normalize_host(""), None);
+        assert_eq!(normalize_host("ftp://git.example.org"), None);
+        assert_eq!(normalize_host("bad host.org"), None);
+        assert_eq!(normalize_host("user@git.example.org"), None);
+        assert_eq!(normalize_host(".example.org"), None);
+        assert_eq!(normalize_host("example.org."), None);
+    }
+
+    #[test]
+    fn resolve_token_matches_provider_and_custom_hosts_without_leakage() {
+        let mut settings = AppSettings {
+            provider_tokens: ProviderTokens {
+                github: Some("ghp_builtin".to_string()),
+                gitlab: Some("glpat_builtin".to_string()),
+                codeberg: Some("cb_builtin".to_string()),
+            },
+            custom_host_tokens: HashMap::from([
+                (
+                    "https://git.midominio.com/".to_string(),
+                    "gitea_tok".to_string(),
+                ),
+                ("gitlab.propio.org".to_string(), "gl_self_tok".to_string()),
+            ]),
+            ..Default::default()
+        };
+        settings.normalize_and_migrate_tokens();
+
+        assert_eq!(
+            settings
+                .resolve_token_for(&ProviderKind::GitHub, "https://github.com")
+                .as_deref(),
+            Some("ghp_builtin")
+        );
+        assert_eq!(
+            settings
+                .resolve_token_for(&ProviderKind::GitLab, "https://gitlab.com")
+                .as_deref(),
+            Some("glpat_builtin")
+        );
+        assert_eq!(
+            settings
+                .resolve_token_for(&ProviderKind::Gitea, "https://codeberg.org")
+                .as_deref(),
+            Some("cb_builtin")
+        );
+        assert_eq!(
+            settings
+                .resolve_token_for(&ProviderKind::Gitea, "https://git.midominio.com")
+                .as_deref(),
+            Some("gitea_tok")
+        );
+        assert_eq!(
+            settings
+                .resolve_token_for(&ProviderKind::GitLab, "https://gitlab.propio.org")
+                .as_deref(),
+            Some("gl_self_tok")
+        );
+        // Must never leak built-in tokens to unrelated custom hosts.
+        assert_eq!(
+            settings.resolve_token_for(&ProviderKind::GitLab, "https://other-gitlab.org"),
+            None
+        );
+        assert_eq!(
+            settings.resolve_token_for(&ProviderKind::Gitea, "https://other-gitea.org"),
+            None
+        );
+    }
+
+    #[test]
+    fn debug_redacts_all_secrets() {
+        let settings = AppSettings {
+            github_token: Some("legacy_secret_value".to_string()),
+            provider_tokens: ProviderTokens {
+                github: Some("ghp_secret_value".to_string()),
+                gitlab: Some("glpat_secret_value".to_string()),
+                codeberg: Some("cb_secret_value".to_string()),
+            },
+            custom_host_tokens: HashMap::from([(
+                "git.secret.example".to_string(),
+                "custom_secret_value".to_string(),
+            )]),
+            virustotal_api_key: Some("vt_secret_value".to_string()),
+            ..Default::default()
+        };
+        let rendered = format!("{settings:?}");
+        assert!(!rendered.contains("legacy_secret_value"));
+        assert!(!rendered.contains("ghp_secret_value"));
+        assert!(!rendered.contains("glpat_secret_value"));
+        assert!(!rendered.contains("cb_secret_value"));
+        assert!(!rendered.contains("custom_secret_value"));
+        assert!(!rendered.contains("vt_secret_value"));
+        assert!(rendered.contains("git.secret.example"));
     }
 }

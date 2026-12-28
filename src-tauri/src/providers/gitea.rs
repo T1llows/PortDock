@@ -1,15 +1,16 @@
 use async_trait::async_trait;
 use chrono::Utc;
-use reqwest::header::{ACCEPT, AUTHORIZATION, ETAG, IF_NONE_MATCH, USER_AGENT};
+use reqwest::header::{ACCEPT, ETAG, IF_NONE_MATCH, USER_AGENT};
 use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 
 use super::{
-    decode_base64, percent_encode_path_segment, AssetInfo, FetchReadmeResult, FetchReleasesResult,
-    ProviderError, ProviderKind, ReadmeInfo, ReleaseInfo, ReleaseProvider,
+    auth_header_for_provider, decode_base64, percent_encode_path_segment, AssetInfo,
+    FetchReadmeResult, FetchReleasesResult, ProviderError, ProviderKind, ReadmeInfo, ReleaseInfo,
+    ReleaseProvider,
 };
 
-const USER_AGENT_VALUE: &str = "PortDock/0.1.0";
+const USER_AGENT_VALUE: &str = concat!("PortDock/", env!("CARGO_PKG_VERSION"));
 
 /// [`ReleaseProvider`] implementation for Gitea, Forgejo, and Codeberg instances.
 pub struct GiteaProvider {
@@ -23,8 +24,10 @@ impl GiteaProvider {
     }
 
     fn apply_auth(req: reqwest::RequestBuilder, token: Option<&str>) -> reqwest::RequestBuilder {
-        if let Some(t) = token.map(str::trim).filter(|t| !t.is_empty()) {
-            req.header(AUTHORIZATION, format!("token {t}"))
+        if let Some((name, value)) =
+            token.and_then(|t| auth_header_for_provider(&ProviderKind::Gitea, t))
+        {
+            req.header(name, value)
         } else {
             req
         }

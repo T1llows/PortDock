@@ -162,6 +162,14 @@ export const api = {
     return invoke<DownloadResult>("download_and_install_asset", params);
   },
 
+  confirmPendingDownload(downloadId: string): Promise<DownloadResult> {
+    return invoke<DownloadResult>("confirm_pending_download", { downloadId });
+  },
+
+  discardPendingDownload(downloadId: string): Promise<void> {
+    return invoke<void>("discard_pending_download", { downloadId });
+  },
+
   cancelDownload(downloadId: string): Promise<void> {
     return invoke<void>("cancel_download", { downloadId });
   },

@@ -13,6 +13,7 @@ import {
   Pencil,
   Play,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   X,
@@ -22,6 +23,7 @@ import { useI18n, type TranslationKey } from "../i18n";
 import { localizeBackendError, localizeVirusTotalError } from "../i18n/errors";
 import type {
   AssetInfo,
+  ChecksumVerification,
   DownloadProgressEvent,
   ReleaseInfo,
   TrackedRepo,
@@ -61,11 +63,14 @@ interface RepoDetailProps {
   onConfigureExecutable: (repo: TrackedRepo) => void;
   onRepoUpdated: (repo: TrackedRepo) => void;
   hasVirusTotalApiKey: boolean;
+  checksumByAsset: Record<string, ChecksumVerification>;
   onOpenSettings: () => void;
 }
 
 const STAGE_KEYS: Record<DownloadProgressEvent["stage"], TranslationKey> = {
   downloading: "detail.stage.downloading",
+  verifying: "detail.stage.verifying",
+  checksumMismatch: "detail.stage.checksumMismatch",
   backingUp: "detail.stage.backingUp",
   extracting: "detail.stage.extracting",
   completed: "detail.stage.completed",
@@ -116,6 +121,7 @@ export function RepoDetail({
   onConfigureExecutable,
   onRepoUpdated,
   hasVirusTotalApiKey,
+  checksumByAsset,
   onOpenSettings,
 }: RepoDetailProps) {
   const { t, formatDate, formatBytes, formatMb } = useI18n();
@@ -276,9 +282,11 @@ export function RepoDetail({
   const isDownloading =
     activeDownload !== null &&
     (activeDownload.stage === "downloading" ||
+      activeDownload.stage === "verifying" ||
       activeDownload.stage === "backingUp" ||
       activeDownload.stage === "extracting");
 
+  const isVerifying = activeDownload?.stage === "verifying";
   const isDownloadComplete = activeDownload?.stage === "completed";
 
   const defaultRelease = findDefaultRelease(repo.cachedReleases);
@@ -427,7 +435,7 @@ export function RepoDetail({
 
       {activeDownload && (
         <div
-          className={`download-card ${isDownloadComplete ? "is-complete" : ""}`}
+          className={`download-card ${isDownloadComplete ? "is-complete" : ""} ${isVerifying ? "is-verifying" : ""}`}
         >
           <div className="download-card-top">
             <div className="download-title">
@@ -436,12 +444,40 @@ export function RepoDetail({
                   <CheckCircle2 size={18} />
                 </span>
               )}
+              {isVerifying && (
+                <span className="sha-verify-icon sha-verify-pulse" aria-hidden="true">
+                  <ShieldCheck size={17} />
+                </span>
+              )}
               <strong>
                 {t(STAGE_KEYS[activeDownload.stage])}: {activeDownload.assetName}
               </strong>
               <span className="badge badge-tag">
                 {activeDownload.releaseTag}
               </span>
+              {isDownloadComplete &&
+                activeDownload.checksum?.status === "verified" && (
+                  <span
+                    className="sha-pill sha-verified"
+                    title={t("asset.shaVerifiedTitle", {
+                      hash: `${activeDownload.checksum.sha256.slice(0, 12)}…`,
+                    })}
+                  >
+                    <ShieldCheck size={12} aria-hidden="true" />
+                    {t("asset.shaVerified")}
+                  </span>
+                )}
+              {isDownloadComplete &&
+                activeDownload.checksum?.status === "unavailable" && (
+                  <span
+                    className="sha-pill sha-unavailable"
+                    title={t("asset.shaUnavailableTitle", {
+                      hash: `${activeDownload.checksum.actual.slice(0, 12)}…`,
+                    })}
+                  >
+                    {t("asset.shaUnavailable")}
+                  </span>
+                )}
             </div>
             {!isDownloadComplete && (
               <button
@@ -480,7 +516,9 @@ export function RepoDetail({
             <span>
               {activeDownload.stage === "downloading"
                 ? `${formatMb(activeDownload.speedBytesPerSec)}/s`
-                : activeDownload.message ?? ""}
+                : isVerifying
+                  ? t("detail.verifyingSha256")
+                  : activeDownload.message ?? ""}
             </span>
           </div>
         </div>
@@ -639,6 +677,7 @@ export function RepoDetail({
                         scanState={
                           scanByAsset[asset.downloadUrl] ?? { kind: "idle" }
                         }
+                        checksum={checksumByAsset[asset.downloadUrl] ?? null}
                         onScan={(a) => void handleScanAsset(a)}
                         onDismissScan={handleDismissScan}
                         onDownload={(a) =>

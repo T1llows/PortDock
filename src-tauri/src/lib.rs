@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod background;
+pub mod checksum;
 pub mod commands;
 pub mod downloader;
 pub mod providers;
@@ -51,6 +52,7 @@ pub fn run() {
                 providers: ProviderRegistry::new(),
                 store: Mutex::new(initial_store),
                 active_downloads: Mutex::new(HashMap::new()),
+                pending_checksum_installs: Mutex::new(HashMap::new()),
                 settings_changed: Arc::new(tokio::sync::Notify::new()),
                 vt_cache: Mutex::new(vt_cache),
             });
@@ -90,6 +92,8 @@ pub fn run() {
             commands::get_default_install_dir,
             commands::check_existing_installation,
             commands::download_and_install_asset,
+            commands::confirm_pending_download,
+            commands::discard_pending_download,
             commands::cancel_download,
             commands::open_repo_folder,
             commands::list_repo_executables,

@@ -140,6 +140,32 @@
   animation: vt-shield-pulse 1.3s ease-in-out infinite;
 }
 
+.sha-verify-pulse {
+  animation: vt-shield-pulse 1.3s ease-in-out infinite;
+}
+
+.download-card.is-verifying {
+  position: relative;
+  overflow: hidden;
+}
+
+.download-card.is-verifying::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 30%;
+  height: 2px;
+  background: var(--color-primary);
+  opacity: 0.7;
+  animation: vt-scan-sweep 1.5s var(--ease-out) infinite;
+  pointer-events: none;
+}
+
+.sha-pill {
+  animation: fade-in var(--dur-base) var(--ease-out) both;
+}
+
 .asset-item.is-vt-scanning::before {
   content: "";
   position: absolute;
@@ -439,11 +465,13 @@
     animation: pulse-opacity 1.4s ease-in-out infinite !important;
   }
 
-  .vt-shield-pulse {
+  .vt-shield-pulse,
+  .sha-verify-pulse {
     animation: pulse-opacity 1.4s ease-in-out infinite !important;
   }
 
-  .asset-item.is-vt-scanning::before {
+  .asset-item.is-vt-scanning::before,
+  .download-card.is-verifying::before {
     animation: none !important;
     width: 100%;
     opacity: 0.35;

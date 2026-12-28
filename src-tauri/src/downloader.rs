@@ -1,7 +1,8 @@
 use chrono::Local;
 use futures_util::StreamExt;
-use reqwest::header::{ACCEPT, AUTHORIZATION, USER_AGENT};
+use reqwest::header::{ACCEPT, USER_AGENT};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -12,6 +13,10 @@ use tokio::io::AsyncWriteExt;
 use crate::archive::{
     build_backup_dir_name, extract_zip_archive, move_dir_to_backup, sanitize_path_segment,
 };
+use crate::checksum::{
+    compare_checksums, format_sha256_hex, resolve_expected_sha256, ChecksumVerification,
+};
+use crate::providers::{auth_header_for_provider, url_matches_repo_host, AssetInfo, ProviderKind};
 use crate::storage::{AppSettings, TrackedRepo};
 
 pub const DOWNLOAD_PROGRESS_EVENT: &str = "download-progress";
@@ -30,6 +35,8 @@ pub enum InstallStrategy {
 #[serde(rename_all = "camelCase")]
 pub enum DownloadStage {
     Downloading,
+    Verifying,
+    ChecksumMismatch,
     BackingUp,
     Extracting,
     Completed,
@@ -50,6 +57,8 @@ pub struct DownloadProgressEvent {
     pub percentage: f64,
     pub speed_bytes_per_sec: f64,
     pub message: Option<String>,
+    #[serde(default)]
+    pub checksum: Option<ChecksumVerification>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -59,6 +68,39 @@ pub struct DownloadResult {
     pub install_path: String,
     pub backup_path: Option<String>,
     pub extracted: bool,
+    pub checksum: ChecksumVerification,
+    pub pending_download_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingChecksumInstall {
+    pub download_id: String,
+    pub repo_id: String,
+    pub repo_name: String,
+    pub current_version: Option<String>,
+    pub release_tag: String,
+    pub asset_name: String,
+    pub strategy: InstallStrategy,
+    pub base_install_dir: PathBuf,
+    pub target_install_dir: PathBuf,
+    pub auto_extract_zip: bool,
+    pub delete_zip_after_extract: bool,
+    pub staged_file_path: PathBuf,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub checksum: ChecksumVerification,
+}
+
+pub enum DownloadOutcome {
+    Completed {
+        install_path: String,
+        backup_path: Option<String>,
+        extracted: bool,
+        checksum: ChecksumVerification,
+    },
+    MismatchPaused {
+        pending: Box<PendingChecksumInstall>,
+    },
 }
 
 pub struct DownloadRequest {
@@ -75,7 +117,12 @@ pub struct DownloadRequest {
     pub target_install_dir: PathBuf,
     pub auto_extract_zip: bool,
     pub delete_zip_after_extract: bool,
-    pub github_token: Option<String>,
+    pub verify_sha256: bool,
+    pub asset_digest: Option<String>,
+    pub release_assets: Vec<AssetInfo>,
+    pub provider: ProviderKind,
+    pub repo_base_url: String,
+    pub auth_token: Option<String>,
 }
 
 /// Resolves the default installation directory: `<Desktop>/PortDock_Ports`.
@@ -136,21 +183,14 @@ fn emit_progress(app: &AppHandle, event: &DownloadProgressEvent) {
     let _ = app.emit(DOWNLOAD_PROGRESS_EVENT, event);
 }
 
-fn is_github_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    lower.starts_with("https://github.com/")
-        || lower.starts_with("https://api.github.com/")
-        || lower.starts_with("http://github.com/")
-        || lower.starts_with("http://api.github.com/")
-}
-
-/// Performs streaming download, optional backup, automatic `.zip` extraction (with
-/// redundant root folder flattening), and optional temporary `.zip` cleanup.
+/// Performs streaming download with optional streaming SHA-256 verification.
+/// If a checksum mismatch is detected, pauses before backup/extraction and returns
+/// [`DownloadOutcome::MismatchPaused`] so the user can choose to discard or continue.
 pub async fn download_and_install(
     app: AppHandle,
     req: DownloadRequest,
     cancel_flag: Arc<AtomicBool>,
-) -> Result<(String, Option<String>, bool), String> {
+) -> Result<DownloadOutcome, String> {
     let downloads_dir = req.base_install_dir.join("_downloads");
     tokio::fs::create_dir_all(&downloads_dir)
         .await
@@ -176,15 +216,13 @@ pub async fn download_and_install(
         .header(USER_AGENT, concat!("PortDock/", env!("CARGO_PKG_VERSION")))
         .header(ACCEPT, "application/octet-stream");
 
-    if let Some(token) = req
-        .github_token
+    if let Some((name, value)) = req
+        .auth_token
         .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
+        .filter(|_| url_matches_repo_host(&req.provider, &req.repo_base_url, &req.download_url))
+        .and_then(|t| auth_header_for_provider(&req.provider, t))
     {
-        if is_github_url(&req.download_url) {
-            http_req = http_req.header(AUTHORIZATION, format!("Bearer {token}"));
-        }
+        http_req = http_req.header(name, value);
     }
 
     let response = match http_req.send().await {
@@ -204,6 +242,7 @@ pub async fn download_and_install(
                     percentage: 0.0,
                     speed_bytes_per_sec: 0.0,
                     message: Some(msg.clone()),
+                    checksum: None,
                 },
             );
             return Err(msg);
@@ -229,6 +268,7 @@ pub async fn download_and_install(
                 percentage: 0.0,
                 speed_bytes_per_sec: 0.0,
                 message: Some(msg.clone()),
+                checksum: None,
             },
         );
         return Err(msg);
@@ -246,6 +286,7 @@ pub async fn download_and_install(
         )
     })?;
 
+    let mut hasher = req.verify_sha256.then(Sha256::new);
     let mut stream = response.bytes_stream();
     let mut downloaded: u64 = 0;
     let started_at = Instant::now();
@@ -268,6 +309,7 @@ pub async fn download_and_install(
                     percentage: compute_percentage(downloaded, total_bytes),
                     speed_bytes_per_sec: 0.0,
                     message: Some("Descarga cancelada por el usuario.".to_string()),
+                    checksum: None,
                 },
             );
             return Err("Descarga cancelada por el usuario".to_string());
@@ -292,11 +334,16 @@ pub async fn download_and_install(
                         percentage: compute_percentage(downloaded, total_bytes),
                         speed_bytes_per_sec: 0.0,
                         message: Some(msg.clone()),
+                        checksum: None,
                     },
                 );
                 return Err(msg);
             }
         };
+
+        if let Some(h) = hasher.as_mut() {
+            h.update(&chunk);
+        }
 
         if let Err(err) = file.write_all(&chunk).await {
             drop(file);
@@ -321,6 +368,7 @@ pub async fn download_and_install(
                     percentage: compute_percentage(downloaded, total_bytes),
                     speed_bytes_per_sec: downloaded as f64 / elapsed,
                     message: None,
+                    checksum: None,
                 },
             );
             last_emit = Instant::now();
@@ -332,7 +380,7 @@ pub async fn download_and_install(
         .map_err(|e| format!("Error finalizando archivo descargado: {e}"))?;
     drop(file);
 
-    // Emit final 100% downloading tick before backup/extraction.
+    // Emit final 100% downloading tick before verification/backup/extraction.
     let elapsed = started_at.elapsed().as_secs_f64().max(0.001);
     emit_progress(
         &app,
@@ -347,6 +395,7 @@ pub async fn download_and_install(
             percentage: 100.0,
             speed_bytes_per_sec: downloaded as f64 / elapsed,
             message: None,
+            checksum: None,
         },
     );
 
@@ -359,14 +408,7 @@ pub async fn download_and_install(
         .await
         .map_err(|e| format!("No se pudo mover archivo descargado: {e}"))?;
 
-    // Handle backup if requested and existing directory has contents.
-    let mut backup_path_out: Option<String> = None;
-    if req.strategy == InstallStrategy::Backup && dir_has_contents(&req.target_install_dir) {
-        let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
-        let backup_name =
-            build_backup_dir_name(&req.repo_name, req.current_version.as_deref(), &timestamp);
-        let backup_dir = req.base_install_dir.join("_backups").join(backup_name);
-
+    let verification = if let Some(h) = hasher {
         emit_progress(
             &app,
             &DownloadProgressEvent {
@@ -374,16 +416,123 @@ pub async fn download_and_install(
                 repo_id: req.repo_id.clone(),
                 release_tag: req.release_tag.clone(),
                 asset_name: req.asset_name.clone(),
-                stage: DownloadStage::BackingUp,
+                stage: DownloadStage::Verifying,
                 downloaded_bytes: downloaded,
                 total_bytes: total_bytes.or(Some(downloaded)),
                 percentage: 100.0,
                 speed_bytes_per_sec: 0.0,
-                message: Some(format!("Guardando backup en {}", backup_dir.display())),
+                message: Some("Verificando SHA-256...".to_string()),
+                checksum: None,
             },
         );
 
-        let src = req.target_install_dir.clone();
+        let actual = format_sha256_hex(&h.finalize());
+        let expected = resolve_expected_sha256(
+            &client,
+            &req.asset_name,
+            req.asset_digest.as_deref(),
+            &req.release_assets,
+            &req.provider,
+            &req.repo_base_url,
+            req.auth_token.as_deref(),
+        )
+        .await;
+
+        compare_checksums(expected, actual)
+    } else {
+        ChecksumVerification::Skipped
+    };
+
+    let pending = PendingChecksumInstall {
+        download_id: req.download_id,
+        repo_id: req.repo_id,
+        repo_name: req.repo_name,
+        current_version: req.current_version,
+        release_tag: req.release_tag,
+        asset_name: req.asset_name,
+        strategy: req.strategy,
+        base_install_dir: req.base_install_dir,
+        target_install_dir: req.target_install_dir,
+        auto_extract_zip: req.auto_extract_zip,
+        delete_zip_after_extract: req.delete_zip_after_extract,
+        staged_file_path: final_download_path,
+        downloaded_bytes: downloaded,
+        total_bytes: total_bytes.or(Some(downloaded)),
+        checksum: verification.clone(),
+    };
+
+    if matches!(verification, ChecksumVerification::Mismatch { .. }) {
+        emit_progress(
+            &app,
+            &DownloadProgressEvent {
+                download_id: pending.download_id.clone(),
+                repo_id: pending.repo_id.clone(),
+                release_tag: pending.release_tag.clone(),
+                asset_name: pending.asset_name.clone(),
+                stage: DownloadStage::ChecksumMismatch,
+                downloaded_bytes: pending.downloaded_bytes,
+                total_bytes: pending.total_bytes,
+                percentage: 100.0,
+                speed_bytes_per_sec: 0.0,
+                message: None,
+                checksum: Some(verification),
+            },
+        );
+        return Ok(DownloadOutcome::MismatchPaused {
+            pending: Box::new(pending),
+        });
+    }
+
+    let (install_path, backup_path, extracted) =
+        finalize_install(app, pending, cancel_flag).await?;
+
+    Ok(DownloadOutcome::Completed {
+        install_path,
+        backup_path,
+        extracted,
+        checksum: verification,
+    })
+}
+
+/// Completes backup, optional `.zip` extraction (with redundant root folder flattening),
+/// and optional temporary `.zip` cleanup for a staged downloaded file.
+pub async fn finalize_install(
+    app: AppHandle,
+    pending: PendingChecksumInstall,
+    cancel_flag: Arc<AtomicBool>,
+) -> Result<(String, Option<String>, bool), String> {
+    let safe_asset_name = sanitize_path_segment(&pending.asset_name);
+
+    // Handle backup if requested and existing directory has contents.
+    let mut backup_path_out: Option<String> = None;
+    if pending.strategy == InstallStrategy::Backup && dir_has_contents(&pending.target_install_dir)
+    {
+        let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let backup_name = build_backup_dir_name(
+            &pending.repo_name,
+            pending.current_version.as_deref(),
+            &timestamp,
+        );
+        let backup_dir = pending.base_install_dir.join("_backups").join(backup_name);
+
+        emit_progress(
+            &app,
+            &DownloadProgressEvent {
+                download_id: pending.download_id.clone(),
+                repo_id: pending.repo_id.clone(),
+                release_tag: pending.release_tag.clone(),
+                asset_name: pending.asset_name.clone(),
+                stage: DownloadStage::BackingUp,
+                downloaded_bytes: pending.downloaded_bytes,
+                total_bytes: pending.total_bytes,
+                percentage: 100.0,
+                speed_bytes_per_sec: 0.0,
+                message: Some(format!("Guardando backup en {}", backup_dir.display())),
+                checksum: Some(pending.checksum.clone()),
+            },
+        );
+
+        let src = pending.target_install_dir.clone();
         let dst = backup_dir.clone();
         tokio::task::spawn_blocking(move || move_dir_to_backup(&src, &dst))
             .await
@@ -392,43 +541,46 @@ pub async fn download_and_install(
         backup_path_out = Some(backup_dir.to_string_lossy().to_string());
     }
 
-    tokio::fs::create_dir_all(&req.target_install_dir)
+    tokio::fs::create_dir_all(&pending.target_install_dir)
         .await
         .map_err(|e| {
             format!(
                 "No se pudo crear la carpeta de instalación {}: {e}",
-                req.target_install_dir.display()
+                pending.target_install_dir.display()
             )
         })?;
 
-    let is_zip = req.asset_name.to_ascii_lowercase().ends_with(".zip");
-    let should_extract = is_zip && req.auto_extract_zip;
+    let is_zip = pending.asset_name.to_ascii_lowercase().ends_with(".zip");
+    let should_extract = is_zip && pending.auto_extract_zip;
     if should_extract {
         emit_progress(
             &app,
             &DownloadProgressEvent {
-                download_id: req.download_id.clone(),
-                repo_id: req.repo_id.clone(),
-                release_tag: req.release_tag.clone(),
-                asset_name: req.asset_name.clone(),
+                download_id: pending.download_id.clone(),
+                repo_id: pending.repo_id.clone(),
+                release_tag: pending.release_tag.clone(),
+                asset_name: pending.asset_name.clone(),
                 stage: DownloadStage::Extracting,
-                downloaded_bytes: downloaded,
-                total_bytes: total_bytes.or(Some(downloaded)),
+                downloaded_bytes: pending.downloaded_bytes,
+                total_bytes: pending.total_bytes,
                 percentage: 0.0,
                 speed_bytes_per_sec: 0.0,
                 message: Some("Descomprimiendo archivo ZIP...".to_string()),
+                checksum: Some(pending.checksum.clone()),
             },
         );
 
-        let zip_path_clone = final_download_path.clone();
-        let target_clone = req.target_install_dir.clone();
+        let zip_path_clone = pending.staged_file_path.clone();
+        let target_clone = pending.target_install_dir.clone();
         let cancel_clone = Arc::clone(&cancel_flag);
         let app_clone = app.clone();
-        let dl_id = req.download_id.clone();
-        let repo_id = req.repo_id.clone();
-        let release_tag = req.release_tag.clone();
-        let asset_name = req.asset_name.clone();
-        let total_opt = total_bytes.or(Some(downloaded));
+        let dl_id = pending.download_id.clone();
+        let repo_id = pending.repo_id.clone();
+        let release_tag = pending.release_tag.clone();
+        let asset_name = pending.asset_name.clone();
+        let downloaded = pending.downloaded_bytes;
+        let total_opt = pending.total_bytes;
+        let checksum_opt = Some(pending.checksum.clone());
 
         let extract_result = tokio::task::spawn_blocking(move || {
             let mut last_extract_emit = Instant::now() - EMIT_INTERVAL;
@@ -456,6 +608,7 @@ pub async fn download_and_install(
                                 percentage: pct,
                                 speed_bytes_per_sec: 0.0,
                                 message: Some(format!("Extrayendo {cur}/{total} elementos...")),
+                                checksum: checksum_opt.clone(),
                             },
                         );
                         last_extract_emit = Instant::now();
@@ -475,44 +628,45 @@ pub async fn download_and_install(
             emit_progress(
                 &app,
                 &DownloadProgressEvent {
-                    download_id: req.download_id.clone(),
-                    repo_id: req.repo_id.clone(),
-                    release_tag: req.release_tag.clone(),
-                    asset_name: req.asset_name.clone(),
+                    download_id: pending.download_id.clone(),
+                    repo_id: pending.repo_id.clone(),
+                    release_tag: pending.release_tag.clone(),
+                    asset_name: pending.asset_name.clone(),
                     stage,
-                    downloaded_bytes: downloaded,
-                    total_bytes: total_opt,
+                    downloaded_bytes: pending.downloaded_bytes,
+                    total_bytes: pending.total_bytes,
                     percentage: 0.0,
                     speed_bytes_per_sec: 0.0,
                     message: Some(err.clone()),
+                    checksum: Some(pending.checksum.clone()),
                 },
             );
             return Err(err);
         }
 
-        if req.delete_zip_after_extract {
-            let _ = tokio::fs::remove_file(&final_download_path).await;
+        if pending.delete_zip_after_extract {
+            let _ = tokio::fs::remove_file(&pending.staged_file_path).await;
         }
     } else {
-        let dest_file = req.target_install_dir.join(&safe_asset_name);
-        if tokio::fs::rename(&final_download_path, &dest_file)
+        let dest_file = pending.target_install_dir.join(&safe_asset_name);
+        if tokio::fs::rename(&pending.staged_file_path, &dest_file)
             .await
             .is_err()
         {
-            tokio::fs::copy(&final_download_path, &dest_file)
+            tokio::fs::copy(&pending.staged_file_path, &dest_file)
                 .await
                 .map_err(|e| {
                     format!(
                         "No se pudo copiar {} a {}: {e}",
-                        final_download_path.display(),
+                        pending.staged_file_path.display(),
                         dest_file.display()
                     )
                 })?;
-            let _ = tokio::fs::remove_file(&final_download_path).await;
+            let _ = tokio::fs::remove_file(&pending.staged_file_path).await;
         }
     }
 
-    let install_path_str = req.target_install_dir.to_string_lossy().to_string();
+    let install_path_str = pending.target_install_dir.to_string_lossy().to_string();
     let completion_message = if should_extract {
         format!("Instalado en {install_path_str}")
     } else {
@@ -521,16 +675,17 @@ pub async fn download_and_install(
     emit_progress(
         &app,
         &DownloadProgressEvent {
-            download_id: req.download_id,
-            repo_id: req.repo_id,
-            release_tag: req.release_tag,
-            asset_name: req.asset_name,
+            download_id: pending.download_id,
+            repo_id: pending.repo_id,
+            release_tag: pending.release_tag,
+            asset_name: pending.asset_name,
             stage: DownloadStage::Completed,
-            downloaded_bytes: downloaded,
-            total_bytes: total_bytes.or(Some(downloaded)),
+            downloaded_bytes: pending.downloaded_bytes,
+            total_bytes: pending.total_bytes,
             percentage: 100.0,
             speed_bytes_per_sec: 0.0,
             message: Some(completion_message),
+            checksum: Some(pending.checksum),
         },
     );
 

@@ -1,6 +1,6 @@
 [package]
 name = "portdock"
-version = "0.2.0"
+version = "0.3.0"
 description = "Open-source desktop release manager for GitHub, GitLab, Codeberg, and Gitea/Forgejo"
 edition = "2021"
 
@@ -27,3 +27,4 @@ async-trait = "0.1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.11"

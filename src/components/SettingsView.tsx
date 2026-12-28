@@ -19,11 +19,14 @@ import {
   FolderOpen,
   Globe,
   Info,
+  KeyRound,
   Palette,
+  Plus,
   RotateCcw,
   Save,
   Search,
   Shield,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -63,6 +66,61 @@ const INTERVAL_OPTIONS = [5, 15, 30, 60, 120, 360, 720, 1440];
 const PRIVACY_POLICY_URL =
   "https://gist.github.com/T1llows/ce2b25ae37a3715a04090c77c7d8ca31";
 const VIRUSTOTAL_API_KEY_URL = "https://www.virustotal.com/gui/my-apikey";
+
+type BuiltinTokenProvider = "github" | "gitlab" | "codeberg";
+
+const PROVIDER_TOKEN_ROWS: Array<{
+  key: BuiltinTokenProvider;
+  labelKey: TranslationKey;
+  placeholderKey: TranslationKey;
+}> = [
+  {
+    key: "github",
+    labelKey: "settings.tokensGithubLabel",
+    placeholderKey: "settings.tokensGithubPlaceholder",
+  },
+  {
+    key: "gitlab",
+    labelKey: "settings.tokensGitlabLabel",
+    placeholderKey: "settings.tokensGitlabPlaceholder",
+  },
+  {
+    key: "codeberg",
+    labelKey: "settings.tokensCodebergLabel",
+    placeholderKey: "settings.tokensCodebergPlaceholder",
+  },
+];
+
+function normalizeCustomHost(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  let withoutScheme = trimmed;
+  const schemeIdx = trimmed.indexOf("://");
+  if (schemeIdx !== -1) {
+    const scheme = trimmed.slice(0, schemeIdx).toLowerCase();
+    if (scheme !== "http" && scheme !== "https") return null;
+    withoutScheme = trimmed.slice(schemeIdx + 3);
+  }
+
+  const hostPart = withoutScheme.split(/[/?#]/)[0]?.replace(/\/+$/, "") ?? "";
+  const noWww = hostPart.toLowerCase().startsWith("www.")
+    ? hostPart.slice(4)
+    : hostPart;
+  const lower = noWww.toLowerCase();
+
+  if (
+    !lower ||
+    lower.startsWith(".") ||
+    lower.endsWith(".") ||
+    /\s/.test(lower) ||
+    lower.includes("@") ||
+    !/[a-z0-9]/.test(lower)
+  ) {
+    return null;
+  }
+  return lower;
+}
 
 const CATEGORIES: Array<{
   id: SettingsCategory;
@@ -142,15 +200,38 @@ export function SettingsView({
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
 
-  const [token, setToken] = useState(settings.githubToken ?? "");
+  const [providerDrafts, setProviderDrafts] = useState<
+    Record<BuiltinTokenProvider, string>
+  >({
+    github: settings.providerTokens?.github ?? "",
+    gitlab: settings.providerTokens?.gitlab ?? "",
+    codeberg: settings.providerTokens?.codeberg ?? "",
+  });
+  const [showProviderToken, setShowProviderToken] = useState<
+    Record<BuiltinTokenProvider, boolean>
+  >({
+    github: false,
+    gitlab: false,
+    codeberg: false,
+  });
+  const [savingProviderToken, setSavingProviderToken] =
+    useState<BuiltinTokenProvider | null>(null);
+
+  const [newCustomHost, setNewCustomHost] = useState("");
+  const [newCustomToken, setNewCustomToken] = useState("");
+  const [showNewCustomToken, setShowNewCustomToken] = useState(false);
+  const [revealedCustomHosts, setRevealedCustomHosts] = useState<
+    Record<string, boolean>
+  >({});
+  const [savingCustomHost, setSavingCustomHost] = useState(false);
+  const [customHostError, setCustomHostError] = useState<string | null>(null);
+
   const [vtApiKey, setVtApiKey] = useState(settings.virustotalApiKey ?? "");
   const [baseInstallDir, setBaseInstallDir] = useState(
     settings.baseInstallDir ?? "",
   );
-  const [showToken, setShowToken] = useState(false);
   const [showVtKey, setShowVtKey] = useState(false);
   const [savingBaseDir, setSavingBaseDir] = useState(false);
-  const [savingPat, setSavingPat] = useState(false);
   const [vtSaving, setVtSaving] = useState(false);
   const [vtClearingCache, setVtClearingCache] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -189,9 +270,20 @@ export function SettingsView({
   // Only resync the form drafts when these specific fields change, so live
   // appearance updates never discard unsaved edits.
   useEffect(() => {
-    setToken(settings.githubToken ?? "");
+    setProviderDrafts({
+      github: settings.providerTokens?.github ?? "",
+      gitlab: settings.providerTokens?.gitlab ?? "",
+      codeberg: settings.providerTokens?.codeberg ?? "",
+    });
+  }, [
+    settings.providerTokens?.github,
+    settings.providerTokens?.gitlab,
+    settings.providerTokens?.codeberg,
+  ]);
+
+  useEffect(() => {
     setBaseInstallDir(settings.baseInstallDir ?? "");
-  }, [settings.githubToken, settings.baseInstallDir]);
+  }, [settings.baseInstallDir]);
 
   useEffect(() => {
     setVtApiKey(settings.virustotalApiKey ?? "");
@@ -356,6 +448,14 @@ export function SettingsView({
         keywords: t("settings.kw.updates"),
       },
       {
+        id: "checksum",
+        category: "security",
+        targetId: "setting-checksum",
+        title: t("settings.verifySha256Title"),
+        description: t("settings.verifySha256Desc"),
+        keywords: t("settings.kw.checksum"),
+      },
+      {
         id: "virustotal",
         category: "security",
         targetId: "setting-virustotal",
@@ -367,8 +467,8 @@ export function SettingsView({
         id: "pat",
         category: "security",
         targetId: "setting-pat",
-        title: t("settings.patTitle"),
-        description: t("settings.patLabel"),
+        title: t("settings.tokensTitle"),
+        description: t("settings.tokensDesc"),
         keywords: t("settings.kw.pat"),
       },
       {
@@ -557,39 +657,136 @@ export function SettingsView({
     }
   }
 
-  async function handleSavePat(e: FormEvent) {
-    e.preventDefault();
-    setSavingPat(true);
+  async function handleSaveProviderToken(provider: BuiltinTokenProvider) {
+    const label = t(
+      PROVIDER_TOKEN_ROWS.find((r) => r.key === provider)?.labelKey ??
+        "settings.tokensGithubLabel",
+    );
+    setSavingProviderToken(provider);
     setError(null);
     try {
+      const normalized = providerDrafts[provider].trim() || null;
       await onSave({
         ...settings,
-        githubToken: token.trim() || null,
+        providerTokens: {
+          ...settings.providerTokens,
+          [provider]: normalized,
+        },
       });
       showSavedBadge();
-      onNotify("success", t("settings.savedLocalFeedback"));
+      onNotify(
+        "success",
+        normalized
+          ? t("settings.tokensSavedToast", { name: label })
+          : t("settings.tokensClearedToast", { name: label }),
+      );
     } catch (err) {
-      setError(typeof err === "string" ? err : t("settings.saveSettingsError"));
+      onNotify(
+        "error",
+        t("settings.tokensSaveError", { name: label }),
+        typeof err === "string" ? err : undefined,
+      );
     } finally {
-      setSavingPat(false);
+      setSavingProviderToken(null);
     }
   }
 
-  async function handleClearToken() {
-    setToken("");
-    setSavingPat(true);
+  async function handleClearProviderToken(provider: BuiltinTokenProvider) {
+    const label = t(
+      PROVIDER_TOKEN_ROWS.find((r) => r.key === provider)?.labelKey ??
+        "settings.tokensGithubLabel",
+    );
+    setProviderDrafts((prev) => ({ ...prev, [provider]: "" }));
+    setSavingProviderToken(provider);
     setError(null);
     try {
       await onSave({
         ...settings,
-        githubToken: null,
+        providerTokens: {
+          ...settings.providerTokens,
+          [provider]: null,
+        },
       });
       showSavedBadge();
-      onNotify("success", t("settings.tokenClearedFeedback"));
+      onNotify("success", t("settings.tokensClearedToast", { name: label }));
     } catch (err) {
-      setError(typeof err === "string" ? err : t("settings.tokenClearError"));
+      onNotify(
+        "error",
+        t("settings.tokensClearError", { name: label }),
+        typeof err === "string" ? err : undefined,
+      );
     } finally {
-      setSavingPat(false);
+      setSavingProviderToken(null);
+    }
+  }
+
+  async function handleAddCustomHost(e: FormEvent) {
+    e.preventDefault();
+    setCustomHostError(null);
+    const normalizedHost = normalizeCustomHost(newCustomHost);
+    if (!normalizedHost) {
+      setCustomHostError(t("settings.customHostsInvalidDomain"));
+      return;
+    }
+    const trimmedToken = newCustomToken.trim();
+    if (!trimmedToken) {
+      setCustomHostError(t("settings.customHostsEmptyToken"));
+      return;
+    }
+
+    setSavingCustomHost(true);
+    try {
+      await onSave({
+        ...settings,
+        customHostTokens: {
+          ...(settings.customHostTokens ?? {}),
+          [normalizedHost]: trimmedToken,
+        },
+      });
+      setNewCustomHost("");
+      setNewCustomToken("");
+      setShowNewCustomToken(false);
+      showSavedBadge();
+      onNotify(
+        "success",
+        t("settings.customHostsAddedToast", { host: normalizedHost }),
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        t("settings.customHostsSaveError"),
+        typeof err === "string" ? err : undefined,
+      );
+    } finally {
+      setSavingCustomHost(false);
+    }
+  }
+
+  async function handleRemoveCustomHost(host: string) {
+    setSavingCustomHost(true);
+    setCustomHostError(null);
+    try {
+      const next = { ...(settings.customHostTokens ?? {}) };
+      delete next[host];
+      await onSave({
+        ...settings,
+        customHostTokens: next,
+      });
+      setRevealedCustomHosts((prev) => {
+        const copy = { ...prev };
+        delete copy[host];
+        return copy;
+      });
+      showSavedBadge();
+      onNotify("success", t("settings.customHostsRemovedToast", { host }));
+    } catch (err) {
+      onNotify(
+        "error",
+        t("settings.customHostsSaveError"),
+        typeof err === "string" ? err : undefined,
+      );
+    } finally {
+      setSavingCustomHost(false);
     }
   }
 
@@ -1139,6 +1336,21 @@ export function SettingsView({
 
               {activeCategory === "security" && (
                 <>
+                  <div id="setting-checksum" className={cardClass("setting-checksum")}>
+                    <div className="settings-card-title-row">
+                      <ShieldCheck size={16} aria-hidden="true" />
+                      <h2>{t("settings.sha256Title")}</h2>
+                    </div>
+                    <SwitchRow
+                      title={t("settings.verifySha256Title")}
+                      description={t("settings.verifySha256Desc")}
+                      checked={settings.verifySha256}
+                      onChange={(value) =>
+                        void patchSettings({ verifySha256: value })
+                      }
+                    />
+                  </div>
+
                   <div id="setting-virustotal" className={cardClass("setting-virustotal")}>
                     <div className="settings-card-title-row">
                       <Shield size={16} aria-hidden="true" />
@@ -1232,69 +1444,234 @@ export function SettingsView({
                     </div>
                   </div>
 
-                  <form
-                    id="setting-pat"
-                    className={cardClass("setting-pat")}
-                    onSubmit={handleSavePat}
-                  >
-                    <h2>{t("settings.patTitle")}</h2>
+                  <div id="setting-pat" className={cardClass("setting-pat")}>
+                    <div className="settings-card-title-row">
+                      <KeyRound size={16} aria-hidden="true" />
+                      <h2>{t("settings.tokensTitle")}</h2>
+                    </div>
                     <p className="settings-description">
-                      {t("settings.patDescBefore")}
-                      <code>304 Not Modified</code>
-                      {t("settings.patDescAfter")}
+                      {t("settings.tokensDesc")}
                     </p>
 
-                    <label className="field">
-                      <span>{t("settings.patLabel")}</span>
-                      <div className="token-input-row">
+                    <div className="provider-tokens-list">
+                      {PROVIDER_TOKEN_ROWS.map((row) => {
+                        const label = t(row.labelKey);
+                        const draft = providerDrafts[row.key];
+                        const isRevealed = showProviderToken[row.key];
+                        const isBusy = savingProviderToken === row.key;
+                        const persistedValue =
+                          settings.providerTokens?.[row.key] ?? "";
+                        const isDirty = draft.trim() !== persistedValue.trim();
+
+                        return (
+                          <div key={row.key} className="field">
+                            <span>{label}</span>
+                            <div className="token-input-row">
+                              <input
+                                type={isRevealed ? "text" : "password"}
+                                value={draft}
+                                onChange={(e) =>
+                                  setProviderDrafts((prev) => ({
+                                    ...prev,
+                                    [row.key]: e.target.value,
+                                  }))
+                                }
+                                placeholder={t(row.placeholderKey)}
+                                autoComplete="off"
+                                aria-label={label}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-icon"
+                                onClick={() =>
+                                  setShowProviderToken((prev) => ({
+                                    ...prev,
+                                    [row.key]: !prev[row.key],
+                                  }))
+                                }
+                                aria-label={
+                                  isRevealed
+                                    ? t("settings.tokensHideAria", {
+                                        name: label,
+                                      })
+                                    : t("settings.tokensShowAria", {
+                                        name: label,
+                                      })
+                                }
+                              >
+                                {isRevealed ? (
+                                  <EyeOff size={15} aria-hidden="true" />
+                                ) : (
+                                  <Eye size={15} aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() =>
+                                  void handleSaveProviderToken(row.key)
+                                }
+                                disabled={isBusy || !isDirty}
+                              >
+                                <Save size={14} aria-hidden="true" />
+                                {isBusy ? t("common.saving") : t("common.save")}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  void handleClearProviderToken(row.key)
+                                }
+                                disabled={isBusy || (!draft && !persistedValue)}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                                {t("common.clear")}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="settings-divider" />
+
+                    <div className="custom-hosts-section">
+                      <h3>{t("settings.customHostsTitle")}</h3>
+                      <p className="field-hint">
+                        {t("settings.customHostsDesc")}
+                      </p>
+
+                      <form
+                        className="custom-host-add-row"
+                        onSubmit={handleAddCustomHost}
+                      >
                         <input
-                          type={showToken ? "text" : "password"}
-                          value={token}
-                          onChange={(e) => setToken(e.target.value)}
-                          placeholder={t("settings.patPlaceholder")}
+                          type="text"
+                          value={newCustomHost}
+                          onChange={(e) => {
+                            setNewCustomHost(e.target.value);
+                            if (customHostError) setCustomHostError(null);
+                          }}
+                          placeholder={t("settings.customHostsDomainPlaceholder")}
+                          aria-label={t("settings.customHostsDomainLabel")}
                           autoComplete="off"
+                          className="custom-host-domain-input"
+                        />
+                        <input
+                          type={showNewCustomToken ? "text" : "password"}
+                          value={newCustomToken}
+                          onChange={(e) => {
+                            setNewCustomToken(e.target.value);
+                            if (customHostError) setCustomHostError(null);
+                          }}
+                          placeholder={t("settings.customHostsTokenPlaceholder")}
+                          aria-label={t("settings.customHostsTokenLabel")}
+                          autoComplete="off"
+                          className="custom-host-token-input"
                         />
                         <button
                           type="button"
                           className="btn btn-secondary btn-icon"
-                          onClick={() => setShowToken((prev) => !prev)}
+                          onClick={() =>
+                            setShowNewCustomToken((prev) => !prev)
+                          }
                           aria-label={
-                            showToken
+                            showNewCustomToken
                               ? t("settings.hideToken")
                               : t("settings.showToken")
                           }
                         >
-                          {showToken ? (
+                          {showNewCustomToken ? (
                             <EyeOff size={15} aria-hidden="true" />
                           ) : (
                             <Eye size={15} aria-hidden="true" />
                           )}
                         </button>
-                      </div>
-                    </label>
+                        <button
+                          type="submit"
+                          className="btn btn-secondary btn-sm"
+                          disabled={savingCustomHost}
+                        >
+                          <Plus size={14} aria-hidden="true" />
+                          {t("settings.customHostsAddBtn")}
+                        </button>
+                      </form>
 
-                    <div className="settings-actions">
-                      <button
-                        type="submit"
-                        className="btn btn-primary"
-                        disabled={savingPat}
-                      >
-                        <Save size={15} aria-hidden="true" />
-                        {savingPat
-                          ? t("common.saving")
-                          : t("settings.saveSettings")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => void handleClearToken()}
-                        disabled={savingPat || !token}
-                      >
-                        <Trash2 size={15} aria-hidden="true" />
-                        {t("settings.clearToken")}
-                      </button>
+                      {customHostError && (
+                        <p className="alert alert-error">{customHostError}</p>
+                      )}
+
+                      {Object.keys(settings.customHostTokens ?? {}).length ===
+                      0 ? (
+                        <p className="field-hint">
+                          {t("settings.customHostsEmpty")}
+                        </p>
+                      ) : (
+                        <div className="custom-host-list">
+                          {Object.entries(settings.customHostTokens ?? {})
+                            .sort(([a], [b]) => a.localeCompare(b))
+                            .map(([host, hostToken]) => {
+                              const isRevealed = Boolean(
+                                revealedCustomHosts[host],
+                              );
+                              return (
+                                <div key={host} className="custom-host-row">
+                                  <div className="custom-host-meta">
+                                    <code className="custom-host-name">
+                                      {host}
+                                    </code>
+                                    <span className="custom-host-token mono">
+                                      {isRevealed ? hostToken : "••••••••••••"}
+                                    </span>
+                                  </div>
+                                  <div className="custom-host-actions">
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-icon"
+                                      onClick={() =>
+                                        setRevealedCustomHosts((prev) => ({
+                                          ...prev,
+                                          [host]: !prev[host],
+                                        }))
+                                      }
+                                      aria-label={
+                                        isRevealed
+                                          ? t("settings.tokensHideAria", {
+                                              name: host,
+                                            })
+                                          : t("settings.tokensShowAria", {
+                                              name: host,
+                                            })
+                                      }
+                                    >
+                                      {isRevealed ? (
+                                        <EyeOff size={14} aria-hidden="true" />
+                                      ) : (
+                                        <Eye size={14} aria-hidden="true" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-icon"
+                                      onClick={() =>
+                                        void handleRemoveCustomHost(host)
+                                      }
+                                      disabled={savingCustomHost}
+                                      aria-label={t(
+                                        "settings.customHostsRemoveAria",
+                                        { host },
+                                      )}
+                                    >
+                                      <Trash2 size={14} aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
                     </div>
-                  </form>
+                  </div>
                 </>
               )}
 

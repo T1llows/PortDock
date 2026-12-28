@@ -15,6 +15,7 @@ import {
 import { useI18n } from "../i18n";
 import type {
   AssetInfo,
+  ChecksumVerification,
   VirusTotalErrorCode,
   VirusTotalScanResult,
 } from "../types";
@@ -32,6 +33,7 @@ interface AssetRowProps {
   isDownloading: boolean;
   hasVirusTotalApiKey: boolean;
   scanState: AssetScanState;
+  checksum?: ChecksumVerification | null;
   onScan: (asset: AssetInfo) => void;
   onDismissScan: (downloadUrl: string) => void;
   onDownload: (asset: AssetInfo) => void;
@@ -73,6 +75,7 @@ export function AssetRow({
   isDownloading,
   hasVirusTotalApiKey,
   scanState,
+  checksum,
   onScan,
   onDismissScan,
   onDownload,
@@ -131,6 +134,18 @@ export function AssetRow({
           {asset.downloadCount !== null && (
             <span className="asset-size">
               {t("asset.downloadsAbbrev", { count: asset.downloadCount })}
+            </span>
+          )}
+
+          {checksum?.status === "verified" && (
+            <span
+              className="sha-pill sha-verified"
+              title={t("asset.shaVerifiedTitle", {
+                hash: `${checksum.sha256.slice(0, 12)}…`,
+              })}
+            >
+              <ShieldCheck size={12} aria-hidden="true" />
+              {t("asset.shaVerified")}
             </span>
           )}
 

@@ -213,6 +213,54 @@ impl Default for ProviderRegistry {
     }
 }
 
+/// Returns the HTTP authentication header name and value for a given provider and token.
+///
+/// - GitHub -> `Authorization: Bearer <token>`
+/// - GitLab (gitlab.com or self-hosted) -> `PRIVATE-TOKEN: <token>`
+/// - Codeberg / Gitea / Forgejo -> `Authorization: token <token>`
+pub fn auth_header_for_provider(
+    provider: &ProviderKind,
+    token: &str,
+) -> Option<(&'static str, String)> {
+    let trimmed = token.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    match provider {
+        ProviderKind::GitHub => Some(("Authorization", format!("Bearer {trimmed}"))),
+        ProviderKind::GitLab => Some(("PRIVATE-TOKEN", trimmed.to_string())),
+        ProviderKind::Gitea => Some(("Authorization", format!("token {trimmed}"))),
+    }
+}
+
+/// Returns `true` when `target_url` belongs to the same host as the repository's `base_url`
+/// (also allowing `api.github.com` for `github.com`). Used to prevent leaking tokens to CDNs
+/// or external hosts.
+pub fn url_matches_repo_host(
+    provider: &ProviderKind,
+    repo_base_url: &str,
+    target_url: &str,
+) -> bool {
+    let Some(repo_host) = crate::storage::normalize_host(repo_base_url)
+        .or_else(|| crate::storage::normalize_host(provider.default_base_url()))
+    else {
+        return false;
+    };
+
+    let Some(target_host) = crate::storage::normalize_host(target_url) else {
+        return false;
+    };
+
+    if repo_host == target_host {
+        return true;
+    }
+
+    *provider == ProviderKind::GitHub
+        && repo_host == "github.com"
+        && target_host == "api.github.com"
+}
+
 /// Normalizes a server base URL (ensures `http://` or `https://`, strips query/fragment and trailing `/`).
 pub fn normalize_base_url(raw: &str) -> Result<String, ProviderError> {
     let trimmed = raw.trim();
@@ -654,5 +702,51 @@ mod tests {
         assert!(decode_base64("abc").is_err());
         assert!(decode_base64("ab=c").is_err());
         assert!(decode_base64("ab$d").is_err());
+    }
+
+    #[test]
+    fn builds_provider_auth_headers() {
+        assert_eq!(
+            auth_header_for_provider(&ProviderKind::GitHub, " ghp_123 "),
+            Some(("Authorization", "Bearer ghp_123".to_string()))
+        );
+        assert_eq!(
+            auth_header_for_provider(&ProviderKind::GitLab, " glpat_456 "),
+            Some(("PRIVATE-TOKEN", "glpat_456".to_string()))
+        );
+        assert_eq!(
+            auth_header_for_provider(&ProviderKind::Gitea, " tok_789 "),
+            Some(("Authorization", "token tok_789".to_string()))
+        );
+        assert_eq!(auth_header_for_provider(&ProviderKind::GitHub, "   "), None);
+    }
+
+    #[test]
+    fn matches_repo_host_safely() {
+        assert!(url_matches_repo_host(
+            &ProviderKind::GitHub,
+            "https://github.com",
+            "https://api.github.com/repos/a/b"
+        ));
+        assert!(url_matches_repo_host(
+            &ProviderKind::GitHub,
+            "https://github.com",
+            "https://github.com/a/b/releases/download/v1/app.zip"
+        ));
+        assert!(!url_matches_repo_host(
+            &ProviderKind::GitHub,
+            "https://github.com",
+            "https://objects.githubusercontent.com/file.zip"
+        ));
+        assert!(url_matches_repo_host(
+            &ProviderKind::Gitea,
+            "https://git.midominio.com",
+            "https://git.midominio.com/org/repo/releases/download/v1/app.zip"
+        ));
+        assert!(!url_matches_repo_host(
+            &ProviderKind::Gitea,
+            "https://git.midominio.com",
+            "https://codeberg.org/org/repo/releases/download/v1/app.zip"
+        ));
     }
 }

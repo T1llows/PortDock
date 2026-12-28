@@ -8,6 +8,7 @@ import { localizeBackendError } from "./i18n/errors";
 import { applyAppearance, normalizeAppearance } from "./theme/theme";
 import { ToastHost } from "./components/ToastHost";
 import { AddRepoModal } from "./components/AddRepoModal";
+import { ChecksumMismatchModal } from "./components/ChecksumMismatchModal";
 import {
   DownloadSetupModal,
   type DownloadSetupPrefs,
@@ -22,6 +23,7 @@ import type {
   AppearanceSettings,
   AppSettings,
   AssetInfo,
+  ChecksumVerification,
   DownloadProgressEvent,
   InstallStrategy,
   TrackedRepo,
@@ -46,6 +48,15 @@ interface ExecModalState {
   launchAfterSave: boolean;
 }
 
+interface ChecksumMismatchModalState {
+  pendingDownloadId: string;
+  repo: TrackedRepo;
+  releaseTag: string;
+  asset: AssetInfo;
+  expected: string;
+  actual: string;
+}
+
 function generateDownloadId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
@@ -65,11 +76,13 @@ export function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingRepo, setEditingRepo] = useState<TrackedRepo | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
-    githubToken: null,
+    providerTokens: { github: null, gitlab: null, codeberg: null },
+    customHostTokens: {},
     virustotalApiKey: null,
     baseInstallDir: null,
     autoExtractZip: true,
     deleteZipAfterExtract: true,
+    verifySha256: true,
     themeOnboardingCompleted: false,
     downloadSetupCompleted: false,
     closeToTray: true,
@@ -106,6 +119,11 @@ export function App() {
   const [activeDownloads, setActiveDownloads] = useState<
     Record<string, DownloadProgressEvent>
   >({});
+  const [checksumByAsset, setChecksumByAsset] = useState<
+    Record<string, ChecksumVerification>
+  >({});
+  const [checksumMismatchModal, setChecksumMismatchModal] =
+    useState<ChecksumMismatchModalState | null>(null);
   const [conflictModal, setConflictModal] = useState<ConflictModalState | null>(
     null,
   );
@@ -131,6 +149,12 @@ export function App() {
         setRepositories(repos);
         setSettings({
           ...loadedSettings,
+          providerTokens: {
+            github: loadedSettings.providerTokens?.github ?? null,
+            gitlab: loadedSettings.providerTokens?.gitlab ?? null,
+            codeberg: loadedSettings.providerTokens?.codeberg ?? null,
+          },
+          customHostTokens: loadedSettings.customHostTokens ?? {},
           language: loadedLang,
           appearance: normalizeAppearance(loadedSettings.appearance),
         });
@@ -220,7 +244,11 @@ export function App() {
     api
       .onDownloadProgress((event) => {
         setActiveDownloads((prev) => {
-          if (event.stage === "cancelled" || event.stage === "error") {
+          if (
+            event.stage === "cancelled" ||
+            event.stage === "error" ||
+            event.stage === "checksumMismatch"
+          ) {
             const next = { ...prev };
             delete next[event.repoId];
             return next;
@@ -433,6 +461,34 @@ export function App() {
         assetSize: asset.size,
         strategy,
       });
+
+      if (
+        result.checksum.status === "mismatch" &&
+        result.pendingDownloadId
+      ) {
+        setActiveDownloads((prev) => {
+          const next = { ...prev };
+          delete next[repo.id];
+          return next;
+        });
+        setChecksumMismatchModal({
+          pendingDownloadId: result.pendingDownloadId,
+          repo,
+          releaseTag,
+          asset,
+          expected: result.checksum.expected,
+          actual: result.checksum.actual,
+        });
+        return;
+      }
+
+      if (result.checksum.status !== "skipped") {
+        setChecksumByAsset((prev) => ({
+          ...prev,
+          [asset.downloadUrl]: result.checksum,
+        }));
+      }
+
       setRepositories((prev) =>
         prev.map((r) => (r.id === repo.id ? result.repo : r)),
       );
@@ -468,7 +524,12 @@ export function App() {
         if (!current) return prev;
         return {
           ...prev,
-          [repo.id]: { ...current, stage: "completed", percentage: 100 },
+          [repo.id]: {
+            ...current,
+            stage: "completed",
+            percentage: 100,
+            checksum: result.checksum,
+          },
         };
       });
       scheduleCompletedClear(repo.id);
@@ -548,6 +609,74 @@ export function App() {
     });
     setDownloadSetupModal(null);
     await proceedWithDownload(payload.repo, payload.releaseTag, payload.asset);
+  }
+
+  async function handleDiscardMismatch() {
+    if (!checksumMismatchModal) return;
+    const payload = checksumMismatchModal;
+    try {
+      await api.discardPendingDownload(payload.pendingDownloadId);
+      setChecksumMismatchModal(null);
+      pushToast({
+        kind: "success",
+        title: t("checksum.deletedToastTitle"),
+        message: t("checksum.deletedToastBody", { asset: payload.asset.name }),
+      });
+    } catch (err) {
+      const msg = localizeBackendError(err, t, "checksum.discardError");
+      setErrorByRepo((prev) => ({ ...prev, [payload.repo.id]: msg }));
+      setChecksumMismatchModal(null);
+    }
+  }
+
+  async function handleContinueMismatch() {
+    if (!checksumMismatchModal) return;
+    const payload = checksumMismatchModal;
+    try {
+      const result = await api.confirmPendingDownload(
+        payload.pendingDownloadId,
+      );
+      setChecksumMismatchModal(null);
+      setRepositories((prev) =>
+        prev.map((r) => (r.id === payload.repo.id ? result.repo : r)),
+      );
+      const backupNote = result.backupPath
+        ? t("app.downloadBackupNote", { path: result.backupPath })
+        : "";
+      const summary = result.extracted
+        ? t("app.downloadInstalledExtracted", {
+            version: payload.releaseTag,
+            path: result.installPath,
+            backup: backupNote,
+          })
+        : t("app.downloadInstalledSaved", {
+            version: payload.releaseTag,
+            path: result.installPath,
+            backup: backupNote,
+          });
+      setStatusByRepo((prev) => ({
+        ...prev,
+        [payload.repo.id]: summary,
+      }));
+      pushToast({
+        kind: "success",
+        title: t("app.downloadCompleteTitle"),
+        message: t("app.downloadCompleteBody", {
+          alias: payload.repo.alias,
+          version: payload.releaseTag,
+        }),
+      });
+    } catch (err) {
+      const msg = localizeBackendError(err, t, "app.downloadErrorDefault");
+      setErrorByRepo((prev) => ({ ...prev, [payload.repo.id]: msg }));
+      pushToast({
+        kind: "error",
+        title: t("app.downloadFailedTitle"),
+        message: msg,
+        durationMs: 8000,
+      });
+      setChecksumMismatchModal(null);
+    }
   }
 
   async function handleCancelDownload(downloadId: string) {
@@ -753,6 +882,7 @@ export function App() {
             }
             onRepoUpdated={handleRepoUpdated}
             hasVirusTotalApiKey={Boolean(settings.virustotalApiKey?.trim())}
+            checksumByAsset={checksumByAsset}
             onOpenSettings={() => {
               setSettingsInitialCategory("security");
               setShowSettings(true);
@@ -869,6 +999,18 @@ export function App() {
       </footer>
 
       <ToastHost toasts={toasts} onDismiss={dismissToast} />
+
+      {checksumMismatchModal && (
+        <ChecksumMismatchModal
+          repoAlias={checksumMismatchModal.repo.alias}
+          assetName={checksumMismatchModal.asset.name}
+          releaseTag={checksumMismatchModal.releaseTag}
+          expected={checksumMismatchModal.expected}
+          actual={checksumMismatchModal.actual}
+          onDiscard={handleDiscardMismatch}
+          onContinue={handleContinueMismatch}
+        />
+      )}
 
       {execModal && (
         <SelectExecutableModal
