@@ -158,6 +158,7 @@ impl ReleaseProvider for GitLabProvider {
         Ok(FetchReleasesResult::Modified {
             releases,
             etag: new_etag,
+            project_type: None,
         })
     }
 
@@ -294,6 +295,7 @@ fn map_gitlab_release(release: GitLabRelease, base: &str, owner: &str, repo: &st
                     content_type: link.link_type,
                     download_count: None,
                     digest: None,
+                    external_only: false,
                 });
             }
         } else {
@@ -306,6 +308,7 @@ fn map_gitlab_release(release: GitLabRelease, base: &str, owner: &str, repo: &st
                     content_type: Some(source.format),
                     download_count: None,
                     digest: None,
+                    external_only: false,
                 });
             }
         }
@@ -324,6 +327,9 @@ fn map_gitlab_release(release: GitLabRelease, base: &str, owner: &str, repo: &st
         prerelease: release.upcoming_release,
         draft: false,
         assets,
+        game_versions: Vec::new(),
+        loaders: Vec::new(),
+        channel: None,
     }
 }
 

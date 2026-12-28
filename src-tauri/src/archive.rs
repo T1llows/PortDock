@@ -237,6 +237,38 @@ pub fn extract_zip_archive(
     Ok(())
 }
 
+/// Moves a single file into `backup_file` (creating parent dirs).
+/// Falls back to copy + remove if renaming across volumes fails.
+pub fn move_file_to_backup(source_file: &Path, backup_file: &Path) -> Result<(), String> {
+    if let Some(parent) = backup_file.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "No se pudo crear carpeta de backups {}: {e}",
+                parent.display()
+            )
+        })?;
+    }
+
+    match fs::rename(source_file, backup_file) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            fs::copy(source_file, backup_file).map_err(|e| {
+                format!(
+                    "No se pudo copiar {} a {}: {e}",
+                    source_file.display(),
+                    backup_file.display()
+                )
+            })?;
+            fs::remove_file(source_file).map_err(|e| {
+                format!(
+                    "Backup creado, pero no se pudo eliminar el archivo anterior {}: {e}",
+                    source_file.display()
+                )
+            })
+        }
+    }
+}
+
 /// Moves an existing installation directory into `backup_dir`.
 /// Falls back to recursive copy + remove if renaming across volumes fails.
 pub fn move_dir_to_backup(source_dir: &Path, backup_dir: &Path) -> Result<(), String> {
@@ -431,6 +463,25 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let result = extract_zip_archive(&zip_path, &dest_dir, &cancel, |_, _| {});
         assert!(result.is_err());
+
+        let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn moves_single_file_to_backup_preserving_siblings() {
+        let temp = make_temp_dir("single_backup");
+        let mods_dir = temp.join("mods");
+        let backup_file = temp.join("_backups/sodium_old/sodium-0.5.jar");
+        fs::create_dir_all(&mods_dir).unwrap();
+        let target_mod = mods_dir.join("sodium-0.5.jar");
+        let other_mod = mods_dir.join("lithium-0.12.jar");
+        fs::write(&target_mod, b"old-sodium").unwrap();
+        fs::write(&other_mod, b"keep-lithium").unwrap();
+
+        move_file_to_backup(&target_mod, &backup_file).unwrap();
+        assert!(!target_mod.exists());
+        assert!(backup_file.exists());
+        assert!(other_mod.exists());
 
         let _ = fs::remove_dir_all(&temp);
     }

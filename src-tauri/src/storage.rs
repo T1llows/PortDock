@@ -43,6 +43,16 @@ pub struct TrackedRepo {
     pub custom_install_dir: Option<String>,
     #[serde(default)]
     pub executable_path: Option<String>,
+    #[serde(default)]
+    pub preferred_loader: Option<String>,
+    #[serde(default)]
+    pub preferred_game_version: Option<String>,
+    #[serde(default)]
+    pub include_prereleases: bool,
+    #[serde(default)]
+    pub installed_file_name: Option<String>,
+    #[serde(default)]
+    pub project_type: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -126,6 +136,8 @@ pub struct ProviderTokens {
     pub gitlab: Option<String>,
     #[serde(default)]
     pub codeberg: Option<String>,
+    #[serde(default)]
+    pub curseforge: Option<String>,
 }
 
 impl fmt::Debug for ProviderTokens {
@@ -134,6 +146,10 @@ impl fmt::Debug for ProviderTokens {
             .field("github", &self.github.as_ref().map(|_| "[REDACTED]"))
             .field("gitlab", &self.gitlab.as_ref().map(|_| "[REDACTED]"))
             .field("codeberg", &self.codeberg.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "curseforge",
+                &self.curseforge.as_ref().map(|_| "[REDACTED]"),
+            )
             .finish()
     }
 }
@@ -151,6 +167,7 @@ impl ProviderTokens {
             github: clean_token(self.github),
             gitlab: clean_token(self.gitlab),
             codeberg: clean_token(self.codeberg),
+            curseforge: clean_token(self.curseforge),
         }
     }
 }
@@ -230,6 +247,10 @@ pub struct AppSettings {
     pub virustotal_api_key: Option<String>,
     #[serde(default)]
     pub base_install_dir: Option<String>,
+    #[serde(default)]
+    pub minecraft_mods_dir: Option<String>,
+    #[serde(default)]
+    pub minecraft_modpacks_dir: Option<String>,
     #[serde(default = "default_true")]
     pub auto_extract_zip: bool,
     #[serde(default = "default_delete_zip_after_extract")]
@@ -279,6 +300,8 @@ impl fmt::Debug for AppSettings {
                 &self.virustotal_api_key.as_ref().map(|_| "[REDACTED]"),
             )
             .field("base_install_dir", &self.base_install_dir)
+            .field("minecraft_mods_dir", &self.minecraft_mods_dir)
+            .field("minecraft_modpacks_dir", &self.minecraft_modpacks_dir)
             .field("auto_extract_zip", &self.auto_extract_zip)
             .field("delete_zip_after_extract", &self.delete_zip_after_extract)
             .field("verify_sha256", &self.verify_sha256)
@@ -322,6 +345,10 @@ impl AppSettings {
     /// Built-in provider tokens are only returned for their official domains; custom/self-hosted
     /// instances strictly match `custom_host_tokens` by normalized domain.
     pub fn resolve_token_for(&self, provider: &ProviderKind, base_url: &str) -> Option<String> {
+        if matches!(provider, ProviderKind::Modrinth | ProviderKind::Hangar) {
+            return None;
+        }
+
         let host =
             normalize_host(base_url).or_else(|| normalize_host(provider.default_base_url()))?;
 
@@ -332,6 +359,19 @@ impl AppSettings {
                 .filter(|t| !t.is_empty())
                 .map(ToOwned::to_owned)
         };
+
+        if *provider == ProviderKind::CurseForge
+            || matches!(host.as_str(), "curseforge.com" | "api.curseforge.com")
+        {
+            return self
+                .provider_tokens
+                .curseforge
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(custom_match);
+        }
 
         match host.as_str() {
             "github.com" => self
@@ -371,6 +411,8 @@ impl Default for AppSettings {
             custom_host_tokens: HashMap::new(),
             virustotal_api_key: None,
             base_install_dir: None,
+            minecraft_mods_dir: None,
+            minecraft_modpacks_dir: None,
             auto_extract_zip: true,
             delete_zip_after_extract: true,
             verify_sha256: true,
@@ -692,6 +734,7 @@ mod tests {
                 github: Some("ghp_builtin".to_string()),
                 gitlab: Some("glpat_builtin".to_string()),
                 codeberg: Some("cb_builtin".to_string()),
+                curseforge: Some("cf_builtin".to_string()),
             },
             custom_host_tokens: HashMap::from([
                 (
@@ -743,6 +786,42 @@ mod tests {
             settings.resolve_token_for(&ProviderKind::Gitea, "https://other-gitea.org"),
             None
         );
+        assert_eq!(
+            settings
+                .resolve_token_for(&ProviderKind::CurseForge, "https://www.curseforge.com")
+                .as_deref(),
+            Some("cf_builtin")
+        );
+        assert_eq!(
+            settings.resolve_token_for(&ProviderKind::Modrinth, "https://modrinth.com"),
+            None
+        );
+        assert_eq!(
+            settings.resolve_token_for(&ProviderKind::Hangar, "https://hangar.papermc.io"),
+            None
+        );
+    }
+
+    #[test]
+    fn legacy_repo_defaults_mod_filter_fields() {
+        let legacy = r#"{
+            "id": "repo-legacy-mod",
+            "alias": "Sodium",
+            "provider": "modrinth",
+            "owner": "mod",
+            "repo": "sodium",
+            "etag": null,
+            "installedVersion": null,
+            "latestVersion": null,
+            "hasUpdate": false,
+            "lastCheckedAt": null,
+            "cachedReleases": []
+        }"#;
+        let parsed: TrackedRepo = serde_json::from_str(legacy).expect("legacy mod repo parse");
+        assert_eq!(parsed.preferred_loader, None);
+        assert_eq!(parsed.preferred_game_version, None);
+        assert!(!parsed.include_prereleases);
+        assert_eq!(parsed.installed_file_name, None);
     }
 
     #[test]
@@ -753,6 +832,7 @@ mod tests {
                 github: Some("ghp_secret_value".to_string()),
                 gitlab: Some("glpat_secret_value".to_string()),
                 codeberg: Some("cb_secret_value".to_string()),
+                curseforge: Some("cf_secret_value".to_string()),
             },
             custom_host_tokens: HashMap::from([(
                 "git.secret.example".to_string(),
@@ -766,6 +846,7 @@ mod tests {
         assert!(!rendered.contains("ghp_secret_value"));
         assert!(!rendered.contains("glpat_secret_value"));
         assert!(!rendered.contains("cb_secret_value"));
+        assert!(!rendered.contains("cf_secret_value"));
         assert!(!rendered.contains("custom_secret_value"));
         assert!(!rendered.contains("vt_secret_value"));
         assert!(rendered.contains("git.secret.example"));

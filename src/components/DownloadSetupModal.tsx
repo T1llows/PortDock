@@ -9,6 +9,7 @@ export interface DownloadSetupPrefs {
   autoExtractZip: boolean;
   deleteZipAfterExtract: boolean;
   rememberPreferences: boolean;
+  repoCustomInstallDir?: string | null;
 }
 
 interface DownloadSetupModalProps {
@@ -16,6 +17,8 @@ interface DownloadSetupModalProps {
   repoName: string;
   assetName: string;
   customInstallDir: string | null;
+  resolvedTargetDir?: string | null;
+  isMinecraft?: boolean;
   initialBaseDir: string | null;
   defaultInstallDir: string;
   initialAutoExtractZip: boolean;
@@ -29,6 +32,8 @@ export function DownloadSetupModal({
   repoName,
   assetName,
   customInstallDir,
+  resolvedTargetDir = null,
+  isMinecraft = false,
   initialBaseDir,
   defaultInstallDir,
   initialAutoExtractZip,
@@ -39,6 +44,9 @@ export function DownloadSetupModal({
   const { t } = useI18n();
   const { closing, requestClose } = useExitTransition(onClose);
   const [baseInstallDir, setBaseInstallDir] = useState(initialBaseDir ?? "");
+  const [repoDirOverride, setRepoDirOverride] = useState(
+    customInstallDir ?? "",
+  );
   const [autoExtractZip, setAutoExtractZip] = useState(initialAutoExtractZip);
   const [deleteZipAfterExtract, setDeleteZipAfterExtract] = useState(
     initialDeleteZipAfterExtract,
@@ -49,8 +57,10 @@ export function DownloadSetupModal({
 
   const effectiveBase =
     baseInstallDir.trim() || defaultInstallDir || "Desktop/PortDock_Ports";
+  const effectiveMcTarget =
+    repoDirOverride.trim() || resolvedTargetDir || effectiveBase;
 
-  async function handleBrowse() {
+  async function handleBrowseBase() {
     setError(null);
     try {
       const picked = await api.pickDirectory(
@@ -58,6 +68,22 @@ export function DownloadSetupModal({
       );
       if (picked) {
         setBaseInstallDir(picked);
+      }
+    } catch (err) {
+      setError(
+        typeof err === "string" ? err : t("downloadSetup.pickDirError"),
+      );
+    }
+  }
+
+  async function handleBrowseRepoDir() {
+    setError(null);
+    try {
+      const picked = await api.pickDirectory(
+        repoDirOverride.trim() || resolvedTargetDir || defaultInstallDir,
+      );
+      if (picked) {
+        setRepoDirOverride(picked);
       }
     } catch (err) {
       setError(
@@ -77,6 +103,9 @@ export function DownloadSetupModal({
         autoExtractZip,
         deleteZipAfterExtract,
         rememberPreferences,
+        repoCustomInstallDir: isMinecraft
+          ? repoDirOverride.trim() || null
+          : undefined,
       };
       await onConfirm(prefs);
       requestClose();
@@ -118,85 +147,125 @@ export function DownloadSetupModal({
         </p>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="modal-form">
-          <label className="field">
-            <span>{t("downloadSetup.baseDirLabel")}</span>
-            <div className="token-input-row">
-              <input
-                type="text"
-                value={baseInstallDir}
-                onChange={(e) => setBaseInstallDir(e.target.value)}
-                placeholder={defaultInstallDir || "Desktop/PortDock_Ports"}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void handleBrowse()}
-              >
-                <FolderOpen size={15} />
-                {t("common.browse")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                onClick={() => setBaseInstallDir("")}
-                title={t("downloadSetup.resetDefaultDir")}
-                aria-label={t("downloadSetup.resetDefaultDir")}
-                disabled={!baseInstallDir}
-              >
-                <RotateCcw size={15} />
-              </button>
-            </div>
-            <span className="field-hint">
-              {customInstallDir ? (
-                <>
-                  {t("downloadSetup.customDirHint")}
-                  <code>{customInstallDir}</code>.
-                </>
-              ) : (
-                <>
-                  {t("downloadSetup.saveToHintBefore")}
-                  <code>{effectiveBase}</code>
-                  {t("downloadSetup.saveToHintAfter")}
-                  <code>{repoName}</code>.
-                </>
-              )}
-            </span>
-          </label>
-
-          <label className="switch-row">
-            <span className="switch-text">
-              <strong>{t("downloadSetup.autoExtractTitle")}</strong>
-              <small>{t("downloadSetup.autoExtractDesc")}</small>
-            </span>
-            <span className="switch">
-              <input
-                type="checkbox"
-                role="switch"
-                checked={autoExtractZip}
-                onChange={(e) => setAutoExtractZip(e.target.checked)}
-              />
-              <span className="switch-track" aria-hidden="true" />
-              <span className="switch-thumb" aria-hidden="true" />
-            </span>
-          </label>
-
-          {autoExtractZip && (
-            <label className="switch-row">
-              <span className="switch-text">
-                <strong>{t("downloadSetup.deleteZipTitle")}</strong>
-                <small>{t("downloadSetup.deleteZipDesc")}</small>
-              </span>
-              <span className="switch">
+          {isMinecraft ? (
+            <label className="field">
+              <span>{t("downloadSetup.targetDirLabel")}</span>
+              <div className="token-input-row">
                 <input
-                  type="checkbox"
-                  role="switch"
-                  checked={deleteZipAfterExtract}
-                  onChange={(e) => setDeleteZipAfterExtract(e.target.checked)}
+                  type="text"
+                  value={repoDirOverride}
+                  onChange={(e) => setRepoDirOverride(e.target.value)}
+                  placeholder={resolvedTargetDir || effectiveBase}
                 />
-                <span className="switch-track" aria-hidden="true" />
-                <span className="switch-thumb" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void handleBrowseRepoDir()}
+                >
+                  <FolderOpen size={15} />
+                  {t("common.browse")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  onClick={() => setRepoDirOverride("")}
+                  title={t("downloadSetup.resetRepoDirBtn")}
+                  aria-label={t("downloadSetup.resetRepoDirBtn")}
+                  disabled={!repoDirOverride}
+                >
+                  <RotateCcw size={15} />
+                </button>
+              </div>
+              <span className="field-hint">
+                {t("downloadSetup.mcTargetDirHint")}{" "}
+                <code>{effectiveMcTarget}</code>
               </span>
             </label>
+          ) : (
+            <label className="field">
+              <span>{t("downloadSetup.baseDirLabel")}</span>
+              <div className="token-input-row">
+                <input
+                  type="text"
+                  value={baseInstallDir}
+                  onChange={(e) => setBaseInstallDir(e.target.value)}
+                  placeholder={defaultInstallDir || "Desktop/PortDock_Ports"}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void handleBrowseBase()}
+                >
+                  <FolderOpen size={15} />
+                  {t("common.browse")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-icon"
+                  onClick={() => setBaseInstallDir("")}
+                  title={t("downloadSetup.resetDefaultDir")}
+                  aria-label={t("downloadSetup.resetDefaultDir")}
+                  disabled={!baseInstallDir}
+                >
+                  <RotateCcw size={15} />
+                </button>
+              </div>
+              <span className="field-hint">
+                {customInstallDir ? (
+                  <>
+                    {t("downloadSetup.customDirHint")}
+                    <code>{customInstallDir}</code>.
+                  </>
+                ) : (
+                  <>
+                    {t("downloadSetup.saveToHintBefore")}
+                    <code>{effectiveBase}</code>
+                    {t("downloadSetup.saveToHintAfter")}
+                    <code>{repoName}</code>.
+                  </>
+                )}
+              </span>
+            </label>
+          )}
+
+          {!isMinecraft && (
+            <>
+              <label className="switch-row">
+                <span className="switch-text">
+                  <strong>{t("downloadSetup.autoExtractTitle")}</strong>
+                  <small>{t("downloadSetup.autoExtractDesc")}</small>
+                </span>
+                <span className="switch">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={autoExtractZip}
+                    onChange={(e) => setAutoExtractZip(e.target.checked)}
+                  />
+                  <span className="switch-track" aria-hidden="true" />
+                  <span className="switch-thumb" aria-hidden="true" />
+                </span>
+              </label>
+
+              {autoExtractZip && (
+                <label className="switch-row">
+                  <span className="switch-text">
+                    <strong>{t("downloadSetup.deleteZipTitle")}</strong>
+                    <small>{t("downloadSetup.deleteZipDesc")}</small>
+                  </span>
+                  <span className="switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={deleteZipAfterExtract}
+                      onChange={(e) => setDeleteZipAfterExtract(e.target.checked)}
+                    />
+                    <span className="switch-track" aria-hidden="true" />
+                    <span className="switch-thumb" aria-hidden="true" />
+                  </span>
+                </label>
+              )}
+            </>
           )}
 
           <label className="checkbox-row">

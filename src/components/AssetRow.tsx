@@ -30,6 +30,7 @@ export type AssetScanState =
 
 interface AssetRowProps {
   asset: AssetInfo;
+  providerLabel?: string;
   isDownloading: boolean;
   hasVirusTotalApiKey: boolean;
   scanState: AssetScanState;
@@ -72,6 +73,7 @@ export function buildVirusTotalWebUrl(
 
 export function AssetRow({
   asset,
+  providerLabel,
   isDownloading,
   hasVirusTotalApiKey,
   scanState,
@@ -140,12 +142,19 @@ export function AssetRow({
           {checksum?.status === "verified" && (
             <span
               className="sha-pill sha-verified"
-              title={t("asset.shaVerifiedTitle", {
-                hash: `${checksum.sha256.slice(0, 12)}…`,
-              })}
+              title={t(
+                checksum.algorithm === "sha512"
+                  ? "asset.sha512VerifiedTitle"
+                  : "asset.shaVerifiedTitle",
+                {
+                  hash: `${checksum.sha256.slice(0, 12)}…`,
+                },
+              )}
             >
               <ShieldCheck size={12} aria-hidden="true" />
-              {t("asset.shaVerified")}
+              {checksum.algorithm === "sha512"
+                ? t("asset.sha512Verified")
+                : t("asset.shaVerified")}
             </span>
           )}
 
@@ -212,7 +221,7 @@ export function AssetRow({
             </span>
           )}
 
-          {!isScanning && (
+          {!isScanning && !asset.externalOnly && (
             <button
               type="button"
               className="btn btn-ghost btn-sm vt-scan-btn"
@@ -233,15 +242,29 @@ export function AssetRow({
             </button>
           )}
 
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={isDownloading}
-            onClick={handleDownloadClick}
-          >
-            <Download size={13} />
-            {t("asset.download")}
-          </button>
+          {asset.externalOnly ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm btn-external-only"
+              onClick={() => onOpenExternal(asset.downloadUrl)}
+              title={t("asset.externalOnlyTooltip")}
+            >
+              <ExternalLink size={13} />
+              {t("asset.openOnProvider", {
+                provider: providerLabel ?? "CurseForge",
+              })}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={isDownloading}
+              onClick={handleDownloadClick}
+            >
+              <Download size={13} />
+              {t("asset.download")}
+            </button>
+          )}
         </div>
       </div>
 

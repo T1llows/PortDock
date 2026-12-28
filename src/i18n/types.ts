@@ -65,6 +65,7 @@ export interface TranslationSchema {
   "app.checkInstallDirError": string;
   "app.cancelDownloadError": string;
   "app.openFolderError": string;
+  "app.openFileError": string;
   "app.launchPortError": string;
   "app.saveThemeErrorTitle": string;
   "app.saveOnboardingErrorTitle": string;
@@ -83,6 +84,7 @@ export interface TranslationSchema {
   "error.network": string;
   "error.vtInvalidApiKey": string;
   "error.vtInvalidInput": string;
+  "error.missingCurseForgeKey": string;
 
   // Onboarding (2 steps)
   "onboarding.stepLabel": string;
@@ -105,16 +107,35 @@ export interface TranslationSchema {
   "repoModal.closeAria": string;
   "repoModal.provider": string;
   "repoModal.providerHint": string;
+  "repoModal.providerModrinth": string;
+  "repoModal.providerHangar": string;
+  "repoModal.providerCurseforge": string;
   "repoModal.providerGiteaCustom": string;
   "repoModal.providerGitlabCustom": string;
   "repoModal.baseUrl": string;
   "repoModal.baseUrlPlaceholder": string;
   "repoModal.repoLabelPrefix": string;
   "repoModal.repoLabelSuffix": string;
+  "repoModal.repoLabelMinecraft": string;
   "repoModal.placeholderGitlab": string;
   "repoModal.placeholderCodeberg": string;
   "repoModal.placeholderGiteaCustom": string;
   "repoModal.placeholderGithub": string;
+  "repoModal.placeholderModrinth": string;
+  "repoModal.placeholderHangar": string;
+  "repoModal.placeholderCurseforge": string;
+  "repoModal.modFiltersTitle": string;
+  "repoModal.modFiltersOptional": string;
+  "repoModal.modFiltersLoaderLabel": string;
+  "repoModal.modFiltersLoaderAll": string;
+  "repoModal.modFiltersMcVersionLabel": string;
+  "repoModal.modFiltersMcVersionPlaceholder": string;
+  "repoModal.modFiltersChannelLabel": string;
+  "repoModal.modFiltersChannelStable": string;
+  "repoModal.modFiltersChannelAll": string;
+  "repoModal.customInstallDirLabel": string;
+  "repoModal.customInstallDirHint": string;
+  "repoModal.customInstallDirReset": string;
   "repoModal.aliasLabel": string;
   "repoModal.aliasPlaceholder": string;
   "repoModal.errorMissingInput": string;
@@ -153,6 +174,19 @@ export interface TranslationSchema {
   "detail.stage.cancelled": string;
   "detail.stage.error": string;
   "detail.verifyingSha256": string;
+  "detail.verifyingChecksum": string;
+  "detail.modFilterBarAria": string;
+  "detail.modFilterLoaderAria": string;
+  "detail.modFilterVersionAria": string;
+  "detail.modFilterAllLoaders": string;
+  "detail.modFilterAllVersions": string;
+  "detail.modFilterIncludeBeta": string;
+  "detail.modFilterClear": string;
+  "detail.modFilterNoMatches": string;
+  "detail.modFilterCount": string;
+  "detail.openWithLauncher": string;
+  "detail.modpackReadyTitle": string;
+  "detail.modpackReadyDesc": string;
   "detail.tabsAria": string;
   "detail.tabRelease": string;
   "detail.tabReadme": string;
@@ -164,6 +198,8 @@ export interface TranslationSchema {
   "detail.backToLatest": string;
   "detail.badgeLatest": string;
   "detail.badgePrerelease": string;
+  "detail.badgeBeta": string;
+  "detail.badgeAlpha": string;
   "detail.badgeDraft": string;
   "detail.badgeInstalled": string;
   "detail.published": string;
@@ -215,6 +251,8 @@ export interface TranslationSchema {
   "asset.vtRescan": string;
   "asset.vtScan": string;
   "asset.download": string;
+  "asset.openOnProvider": string;
+  "asset.externalOnlyTooltip": string;
   "asset.vtMissingKeyMsg": string;
   "asset.goToSettings": string;
   "asset.openInVt": string;
@@ -238,6 +276,8 @@ export interface TranslationSchema {
   "asset.vtErrorFallback": string;
   "asset.shaVerified": string;
   "asset.shaVerifiedTitle": string;
+  "asset.sha512Verified": string;
+  "asset.sha512VerifiedTitle": string;
   "asset.shaUnavailable": string;
   "asset.shaUnavailableTitle": string;
 
@@ -265,6 +305,10 @@ export interface TranslationSchema {
   "downloadSetup.baseDirLabel": string;
   "downloadSetup.resetDefaultDir": string;
   "downloadSetup.customDirHint": string;
+  "downloadSetup.targetDirLabel": string;
+  "downloadSetup.mcTargetDirHint": string;
+  "downloadSetup.overrideRepoDirBtn": string;
+  "downloadSetup.resetRepoDirBtn": string;
   "downloadSetup.saveToHintBefore": string;
   "downloadSetup.saveToHintAfter": string;
   "downloadSetup.autoExtractTitle": string;
@@ -350,6 +394,16 @@ export interface TranslationSchema {
   "settings.askBeforeDownloadTitle": string;
   "settings.askBeforeDownloadDesc": string;
   "settings.customDirsTitle": string;
+  "settings.mcSectionTitle": string;
+  "settings.mcModsDirLabel": string;
+  "settings.mcModsDirReset": string;
+  "settings.mcModsDirSavedToast": string;
+  "settings.mcModsDirResetToast": string;
+  "settings.mcModpacksDirLabel": string;
+  "settings.mcModpacksDirReset": string;
+  "settings.mcModpacksDirHint": string;
+  "settings.mcModpacksDirSavedToast": string;
+  "settings.mcModpacksDirResetToast": string;
   "settings.customDirsDesc": string;
   "settings.customDirsEmpty": string;
   "settings.customDirBadge": string;
@@ -368,6 +422,9 @@ export interface TranslationSchema {
   "settings.tokensGitlabPlaceholder": string;
   "settings.tokensCodebergLabel": string;
   "settings.tokensCodebergPlaceholder": string;
+  "settings.tokensCurseforgeLabel": string;
+  "settings.tokensCurseforgePlaceholder": string;
+  "settings.tokensCurseforgeHint": string;
   "settings.tokensShowAria": string;
   "settings.tokensHideAria": string;
   "settings.tokensSavedToast": string;

@@ -8,24 +8,43 @@ pub const MAX_CHECKSUM_FILE_BYTES: u64 = 1024 * 1024;
 const CHECKSUM_FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_CANDIDATES: usize = 5;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChecksumAlgorithm {
+    Sha256,
+    Sha512,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpectedChecksum {
+    pub algorithm: ChecksumAlgorithm,
+    pub hex: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum ChecksumVerification {
-    Verified { sha256: String },
-    Mismatch { expected: String, actual: String },
-    Unavailable { actual: String },
+    Verified {
+        sha256: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        algorithm: Option<ChecksumAlgorithm>,
+    },
+    Mismatch {
+        expected: String,
+        actual: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        algorithm: Option<ChecksumAlgorithm>,
+    },
+    Unavailable {
+        actual: String,
+    },
     Skipped,
 }
 
 /// Normalizes a SHA-256 string (optional `sha256:` prefix, 64 ASCII hex chars) to lowercase.
 pub fn normalize_sha256_hex(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    let hex = if let Some(rest) = trimmed
-        .strip_prefix("sha256:")
-        .or_else(|| trimmed.strip_prefix("SHA256:"))
-    {
-        rest.trim()
-    } else if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("sha256:") {
+    let hex = if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("sha256:") {
         trimmed[7..].trim()
     } else {
         trimmed
@@ -38,13 +57,51 @@ pub fn normalize_sha256_hex(raw: &str) -> Option<String> {
     }
 }
 
+/// Normalizes a SHA-512 string (optional `sha512:` prefix, 128 ASCII hex chars) to lowercase.
+pub fn normalize_sha512_hex(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let hex = if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("sha512:") {
+        trimmed[7..].trim()
+    } else {
+        trimmed
+    };
+
+    if hex.len() == 128 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(hex.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+/// Parses an API-provided digest string (`sha512:...` or `sha256:...` or bare hex).
+pub fn parse_expected_api_digest(raw: &str) -> Option<ExpectedChecksum> {
+    if let Some(hex) = normalize_sha512_hex(raw) {
+        return Some(ExpectedChecksum {
+            algorithm: ChecksumAlgorithm::Sha512,
+            hex,
+        });
+    }
+    if let Some(hex) = normalize_sha256_hex(raw) {
+        return Some(ExpectedChecksum {
+            algorithm: ChecksumAlgorithm::Sha256,
+            hex,
+        });
+    }
+    None
+}
+
 /// Formats raw digest bytes as a lowercase hexadecimal string.
-pub fn format_sha256_hex(bytes: &[u8]) -> String {
+pub fn format_hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {
         out.push_str(&format!("{b:02x}"));
     }
     out
+}
+
+/// Formats raw SHA-256 digest bytes as a lowercase hexadecimal string.
+pub fn format_sha256_hex(bytes: &[u8]) -> String {
+    format_hex(bytes)
 }
 
 fn checksum_candidate_rank(candidate_name: &str, target_asset_name: &str) -> Option<u8> {
@@ -287,6 +344,90 @@ pub async fn resolve_expected_sha256(
     None
 }
 
+/// Resolves the expected checksum using API `digest` (`sha512:` or `sha256:`) first,
+/// then compatible SHA-256 checksum assets (< 1 MB) from the same release.
+pub async fn resolve_expected_checksum(
+    client: &reqwest::Client,
+    target_asset_name: &str,
+    api_digest: Option<&str>,
+    release_assets: &[AssetInfo],
+    provider: &ProviderKind,
+    repo_base_url: &str,
+    auth_token: Option<&str>,
+) -> Option<ExpectedChecksum> {
+    if let Some(expected) = api_digest.and_then(parse_expected_api_digest) {
+        return Some(expected);
+    }
+
+    let hex = resolve_expected_sha256(
+        client,
+        target_asset_name,
+        None,
+        release_assets,
+        provider,
+        repo_base_url,
+        auth_token,
+    )
+    .await?;
+
+    Some(ExpectedChecksum {
+        algorithm: ChecksumAlgorithm::Sha256,
+        hex,
+    })
+}
+
+/// Compares an optional expected SHA-256/SHA-512 checksum against calculated digests (case-insensitive).
+pub fn compare_expected_checksum(
+    expected: Option<ExpectedChecksum>,
+    actual_sha256: String,
+    actual_sha512: String,
+) -> ChecksumVerification {
+    let actual_sha256_lower = actual_sha256.to_ascii_lowercase();
+    let actual_sha512_lower = actual_sha512.to_ascii_lowercase();
+
+    match expected {
+        Some(ExpectedChecksum {
+            algorithm: ChecksumAlgorithm::Sha512,
+            hex,
+        }) => {
+            let exp_lower = hex.to_ascii_lowercase();
+            if exp_lower == actual_sha512_lower {
+                ChecksumVerification::Verified {
+                    sha256: actual_sha512_lower,
+                    algorithm: Some(ChecksumAlgorithm::Sha512),
+                }
+            } else {
+                ChecksumVerification::Mismatch {
+                    expected: exp_lower,
+                    actual: actual_sha512_lower,
+                    algorithm: Some(ChecksumAlgorithm::Sha512),
+                }
+            }
+        }
+        Some(ExpectedChecksum {
+            algorithm: ChecksumAlgorithm::Sha256,
+            hex,
+        }) => {
+            let exp_lower = hex.to_ascii_lowercase();
+            if exp_lower == actual_sha256_lower {
+                ChecksumVerification::Verified {
+                    sha256: actual_sha256_lower,
+                    algorithm: Some(ChecksumAlgorithm::Sha256),
+                }
+            } else {
+                ChecksumVerification::Mismatch {
+                    expected: exp_lower,
+                    actual: actual_sha256_lower,
+                    algorithm: Some(ChecksumAlgorithm::Sha256),
+                }
+            }
+        }
+        None => ChecksumVerification::Unavailable {
+            actual: actual_sha256_lower,
+        },
+    }
+}
+
 /// Compares an optional expected SHA-256 hash against the actual calculated digest (case-insensitive).
 pub fn compare_checksums(expected: Option<String>, actual: String) -> ChecksumVerification {
     let actual_lower = actual.to_ascii_lowercase();
@@ -296,11 +437,13 @@ pub fn compare_checksums(expected: Option<String>, actual: String) -> ChecksumVe
             if exp_lower == actual_lower {
                 ChecksumVerification::Verified {
                     sha256: actual_lower,
+                    algorithm: None,
                 }
             } else {
                 ChecksumVerification::Mismatch {
                     expected: exp_lower,
                     actual: actual_lower,
+                    algorithm: None,
                 }
             }
         }
@@ -326,6 +469,7 @@ mod tests {
             content_type: None,
             download_count: None,
             digest: None,
+            external_only: false,
         }
     }
 
@@ -423,6 +567,7 @@ mod tests {
             ),
             ChecksumVerification::Verified {
                 sha256: SAMPLE_HASH_A.to_string(),
+                algorithm: None,
             }
         );
 
@@ -431,6 +576,7 @@ mod tests {
             ChecksumVerification::Mismatch {
                 expected: SAMPLE_HASH_A.to_string(),
                 actual: SAMPLE_HASH_B.to_string(),
+                algorithm: None,
             }
         );
 
@@ -440,5 +586,44 @@ mod tests {
                 actual: SAMPLE_HASH_A.to_string(),
             }
         );
+    }
+
+    #[test]
+    fn parses_and_compares_sha512_digests() {
+        let sha512_a = "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e";
+        let sha512_b = "b109f3bbbc244eb82441917ed06d618b9008dd09b3befd1b5e07394c706a8bb980b1d7785e5976ec049b46df5f1326af5a2ea6d103fd07c95385ffab0cacbc86";
+
+        let parsed =
+            parse_expected_api_digest(&format!("SHA512:{}", sha512_a.to_ascii_uppercase()))
+                .expect("sha512 digest");
+        assert_eq!(parsed.algorithm, ChecksumAlgorithm::Sha512);
+        assert_eq!(parsed.hex, sha512_a);
+
+        assert_eq!(
+            compare_expected_checksum(
+                Some(parsed.clone()),
+                SAMPLE_HASH_A.to_string(),
+                sha512_a.to_string(),
+            ),
+            ChecksumVerification::Verified {
+                sha256: sha512_a.to_string(),
+                algorithm: Some(ChecksumAlgorithm::Sha512),
+            }
+        );
+
+        assert_eq!(
+            compare_expected_checksum(
+                Some(parsed),
+                SAMPLE_HASH_A.to_string(),
+                sha512_b.to_string(),
+            ),
+            ChecksumVerification::Mismatch {
+                expected: sha512_a.to_string(),
+                actual: sha512_b.to_string(),
+                algorithm: Some(ChecksumAlgorithm::Sha512),
+            }
+        );
+
+        assert_eq!(normalize_sha512_hex("sha512:short"), None);
     }
 }

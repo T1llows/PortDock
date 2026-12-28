@@ -3054,3 +3054,318 @@ button.vt-pill:hover {
 .markdown-body tr:nth-child(even) td {
   background: var(--md-table-stripe);
 }
+
+/* ---------------------------------------------------------------------------
+   Proveedores de Minecraft (Modrinth, Hangar, CurseForge) & filtros
+   --------------------------------------------------------------------------- */
+.repo-provider-meta.provider-modrinth {
+  color: var(--provider-modrinth-text);
+}
+
+.repo-provider-meta.provider-curseforge {
+  color: var(--provider-curseforge-text);
+}
+
+.repo-provider-meta.provider-hangar {
+  color: var(--provider-hangar-text);
+}
+
+.badge-provider-modrinth {
+  background: var(--provider-modrinth-bg);
+  color: var(--provider-modrinth-text);
+  border-color: var(--provider-modrinth-border);
+}
+
+.badge-provider-curseforge {
+  background: var(--provider-curseforge-bg);
+  color: var(--provider-curseforge-text);
+  border-color: var(--provider-curseforge-border);
+}
+
+.badge-provider-hangar {
+  background: var(--provider-hangar-bg);
+  color: var(--provider-hangar-text);
+  border-color: var(--provider-hangar-border);
+}
+
+.badge-beta {
+  background: var(--badge-beta-bg);
+  color: var(--badge-beta-text);
+  border-color: var(--badge-beta-border);
+}
+
+.badge-alpha {
+  background: var(--badge-alpha-bg);
+  color: var(--badge-alpha-text);
+  border-color: var(--badge-alpha-border);
+}
+
+.mod-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-badge);
+  border: var(--border-width) solid var(--pill-mod-border);
+  background: var(--pill-mod-bg);
+  color: var(--pill-mod-text);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mod-pill-mc {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.mod-pill-loader {
+  color: var(--text-muted);
+}
+
+/* Barra compacta de filtros rápidos sobre las releases */
+.mc-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  background: var(--bg-surface);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.mc-filter-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mc-filter-icon {
+  color: var(--text-faint);
+  flex-shrink: 0;
+  margin-right: 2px;
+}
+
+.mc-filter-select {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 12px;
+  max-width: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.mc-filter-select:hover:not(:disabled) {
+  border-color: var(--text-faint);
+}
+
+.mc-filter-select:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 1px;
+}
+
+.mc-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid var(--border-strong);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mc-filter-toggle:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.mc-filter-toggle.is-active {
+  background: var(--color-primary-soft);
+  border-color: var(--border-active);
+  color: var(--color-primary-text);
+}
+
+.mc-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mc-filter-clear:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.mc-filter-count {
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+/* Sección colapsable de filtros en el modal Agregar / Editar */
+.mod-filters-section {
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.mod-filters-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mod-filters-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.mod-filters-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.mod-filters-optional {
+  color: var(--text-faint);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.mod-filters-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: var(--border-width) solid var(--border);
+}
+
+.mod-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.btn-external-only {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .mod-filters-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Subsección Minecraft en Ajustes → Descargas */
+.mc-dirs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  margin-top: 6px;
+  border-top: var(--border-width) solid var(--border);
+}
+
+.mc-dirs-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+/* Banner de modpack (.mrpack) listo para importar */
+.modpack-ready-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: var(--color-success-soft);
+  border: var(--border-width) solid var(--color-success-border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.modpack-ready-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-success-text);
+  min-width: 0;
+  flex: 1;
+}
+
+.modpack-ready-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.modpack-ready-text strong {
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.modpack-ready-text .field-hint {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modpack-ready-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}

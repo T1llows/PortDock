@@ -1,4 +1,10 @@
-export type ProviderKind = "github" | "gitea" | "gitlab";
+export type ProviderKind =
+  | "github"
+  | "gitea"
+  | "gitlab"
+  | "modrinth"
+  | "hangar"
+  | "curseforge";
 
 export interface AssetInfo {
   id: string;
@@ -8,6 +14,7 @@ export interface AssetInfo {
   contentType: string | null;
   downloadCount: number | null;
   digest?: string | null;
+  externalOnly?: boolean;
 }
 
 export interface ReleaseInfo {
@@ -20,6 +27,9 @@ export interface ReleaseInfo {
   prerelease: boolean;
   draft: boolean;
   assets: AssetInfo[];
+  gameVersions?: string[];
+  loaders?: string[];
+  channel?: string | null;
 }
 
 export interface ReadmeInfo {
@@ -51,6 +61,11 @@ export interface TrackedRepo {
   installPath: string | null;
   customInstallDir: string | null;
   executablePath: string | null;
+  preferredLoader?: string | null;
+  preferredGameVersion?: string | null;
+  includePrereleases?: boolean;
+  installedFileName?: string | null;
+  projectType?: string | null;
 }
 
 export interface AppearanceSettings {
@@ -63,6 +78,7 @@ export interface ProviderTokens {
   github: string | null;
   gitlab: string | null;
   codeberg: string | null;
+  curseforge: string | null;
 }
 
 export interface AppSettings {
@@ -70,6 +86,8 @@ export interface AppSettings {
   customHostTokens: Record<string, string>;
   virustotalApiKey: string | null;
   baseInstallDir: string | null;
+  minecraftModsDir: string | null;
+  minecraftModpacksDir: string | null;
   autoExtractZip: boolean;
   deleteZipAfterExtract: boolean;
   verifySha256: boolean;
@@ -122,9 +140,16 @@ export type DownloadStage =
   | "cancelled"
   | "error";
 
+export type ChecksumAlgorithm = "sha256" | "sha512";
+
 export type ChecksumVerification =
-  | { status: "verified"; sha256: string }
-  | { status: "mismatch"; expected: string; actual: string }
+  | { status: "verified"; sha256: string; algorithm?: ChecksumAlgorithm | null }
+  | {
+      status: "mismatch";
+      expected: string;
+      actual: string;
+      algorithm?: ChecksumAlgorithm | null;
+    }
   | { status: "unavailable"; actual: string }
   | { status: "skipped" };
 
@@ -140,6 +165,12 @@ export interface DownloadProgressEvent {
   speedBytesPerSec: number;
   message: string | null;
   checksum?: ChecksumVerification | null;
+  savedFilePath?: string | null;
+}
+
+export interface DefaultMinecraftDirs {
+  modsDir: string;
+  modpacksDir: string;
 }
 
 export interface ExistingInstallInfo {
@@ -155,6 +186,7 @@ export interface DownloadResult {
   extracted: boolean;
   checksum: ChecksumVerification;
   pendingDownloadId: string | null;
+  savedFilePath?: string | null;
 }
 
 export type VirusTotalScanStatus =

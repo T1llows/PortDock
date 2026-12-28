@@ -121,6 +121,33 @@
   --badge-prerelease-bg: var(--bg-hover);
   --badge-prerelease-text: var(--text-muted);
 
+  /* Proveedores de Minecraft (tonos sobrios, sin neones) */
+  --provider-modrinth: #2fb872;
+  --provider-modrinth-bg: color-mix(in srgb, var(--provider-modrinth) 12%, transparent);
+  --provider-modrinth-text: color-mix(in srgb, var(--provider-modrinth) 78%, white);
+  --provider-modrinth-border: color-mix(in srgb, var(--provider-modrinth) 30%, transparent);
+
+  --provider-curseforge: #d98a3c;
+  --provider-curseforge-bg: color-mix(in srgb, var(--provider-curseforge) 12%, transparent);
+  --provider-curseforge-text: color-mix(in srgb, var(--provider-curseforge) 78%, white);
+  --provider-curseforge-border: color-mix(in srgb, var(--provider-curseforge) 30%, transparent);
+
+  --provider-hangar: #4b94e6;
+  --provider-hangar-bg: color-mix(in srgb, var(--provider-hangar) 12%, transparent);
+  --provider-hangar-text: color-mix(in srgb, var(--provider-hangar) 78%, white);
+  --provider-hangar-border: color-mix(in srgb, var(--provider-hangar) 30%, transparent);
+
+  /* Pills y canales de releases de Minecraft */
+  --pill-mod-bg: var(--bg-subtle);
+  --pill-mod-text: var(--text-muted);
+  --pill-mod-border: var(--border);
+  --badge-beta-bg: var(--color-warning-soft);
+  --badge-beta-text: var(--color-warning-text);
+  --badge-beta-border: var(--color-warning-border);
+  --badge-alpha-bg: var(--color-danger-soft);
+  --badge-alpha-text: var(--color-danger-text);
+  --badge-alpha-border: var(--color-danger-border);
+
   /* ---- A10. Markdown (estilo documentación de GitHub, contraste descansado) ---- */
   --md-text: color-mix(in srgb, var(--text) 90%, var(--bg-surface));
   --md-heading: var(--text-strong);

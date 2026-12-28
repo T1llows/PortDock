@@ -129,7 +129,10 @@ export function Sidebar({
               >
                 <div className="repo-item-top">
                   <span className="repo-alias">{repo.alias}</span>
-                  <span className="repo-provider-meta" title={repo.baseUrl}>
+                  <span
+                    className={`repo-provider-meta ${providerInfo.variant !== "default" ? `provider-${providerInfo.variant}` : ""}`}
+                    title={repo.baseUrl}
+                  >
                     {providerInfo.fullLabel}
                   </span>
                   {repo.hasUpdate ? (

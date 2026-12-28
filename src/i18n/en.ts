@@ -64,6 +64,7 @@ export const en: TranslationSchema = {
   "app.checkInstallDirError": "Could not check the installation folder.",
   "app.cancelDownloadError": "Could not cancel the download.",
   "app.openFolderError": "Could not open folder.",
+  "app.openFileError": "Could not open the file with the default application.",
   "app.launchPortError": "Could not launch executable.",
   "app.saveThemeErrorTitle": "Could not save theme",
   "app.saveOnboardingErrorTitle": "Could not save theme selection",
@@ -87,6 +88,8 @@ export const en: TranslationSchema = {
   "error.vtInvalidApiKey":
     "Invalid VirusTotal API key. Check your key in Settings.",
   "error.vtInvalidInput": "The file URL or hash is invalid.",
+  "error.missingCurseForgeKey":
+    "Configure your CurseForge API key in Settings → Security to track this project.",
 
   // Onboarding (2 steps)
   "onboarding.stepLabel": "{step} / 2",
@@ -113,13 +116,17 @@ export const en: TranslationSchema = {
   "repoModal.closeAria": "Close modal",
   "repoModal.provider": "Provider",
   "repoModal.providerHint":
-    "Paste a full repository URL below to auto-detect the provider and host.",
+    "Paste a full URL below (GitHub, GitLab, Codeberg, Modrinth, Hangar, or CurseForge) to auto-detect the provider.",
+  "repoModal.providerModrinth": "Modrinth (Minecraft)",
+  "repoModal.providerHangar": "Hangar · PaperMC (Minecraft)",
+  "repoModal.providerCurseforge": "CurseForge (Minecraft)",
   "repoModal.providerGiteaCustom": "Gitea / Forgejo (Custom host)",
   "repoModal.providerGitlabCustom": "GitLab (Custom host)",
   "repoModal.baseUrl": "Server base URL",
   "repoModal.baseUrlPlaceholder": "https://git.example.com",
   "repoModal.repoLabelPrefix": "Repository (",
   "repoModal.repoLabelSuffix": " or full URL)",
+  "repoModal.repoLabelMinecraft": "Minecraft project (full URL, slug, or ID)",
   "repoModal.placeholderGitlab":
     "e.g. group/project or https://gitlab.com/group/project",
   "repoModal.placeholderCodeberg":
@@ -128,6 +135,25 @@ export const en: TranslationSchema = {
     "e.g. owner/repo or https://git.example.com/owner/repo",
   "repoModal.placeholderGithub":
     "e.g. tauri-apps/tauri or https://github.com/owner/repo",
+  "repoModal.placeholderModrinth":
+    "e.g. sodium or https://modrinth.com/mod/sodium",
+  "repoModal.placeholderHangar":
+    "e.g. PaperMC/Geyser or https://hangar.papermc.io/PaperMC/Geyser",
+  "repoModal.placeholderCurseforge":
+    "e.g. 238222 or https://www.curseforge.com/minecraft/mc-mods/jei",
+  "repoModal.modFiltersTitle": "Compatibility filters",
+  "repoModal.modFiltersOptional": "(optional)",
+  "repoModal.modFiltersLoaderLabel": "Loader / Platform",
+  "repoModal.modFiltersLoaderAll": "All",
+  "repoModal.modFiltersMcVersionLabel": "Minecraft version",
+  "repoModal.modFiltersMcVersionPlaceholder": "Any (e.g. 1.21.4)",
+  "repoModal.modFiltersChannelLabel": "Release channel",
+  "repoModal.modFiltersChannelStable": "Stable only (Release)",
+  "repoModal.modFiltersChannelAll": "Include Beta / Alpha",
+  "repoModal.customInstallDirLabel": "Custom destination folder (optional)",
+  "repoModal.customInstallDirHint":
+    "Use this if this mod belongs to a separate instance (e.g. Prism Launcher). Leave empty to use the Minecraft folder configured in Settings.",
+  "repoModal.customInstallDirReset": "Use automatic folder",
   "repoModal.aliasLabel": "Display name (optional)",
   "repoModal.aliasPlaceholder": "e.g. My project",
   "repoModal.errorMissingInput":
@@ -168,6 +194,20 @@ export const en: TranslationSchema = {
   "detail.stage.cancelled": "Cancelled",
   "detail.stage.error": "Error",
   "detail.verifyingSha256": "Verifying SHA-256...",
+  "detail.verifyingChecksum": "Verifying integrity...",
+  "detail.modFilterBarAria": "Minecraft compatibility quick filters",
+  "detail.modFilterLoaderAria": "Filter by loader or platform",
+  "detail.modFilterVersionAria": "Filter by Minecraft version",
+  "detail.modFilterAllLoaders": "All loaders",
+  "detail.modFilterAllVersions": "Any MC version",
+  "detail.modFilterIncludeBeta": "Beta / Alpha",
+  "detail.modFilterClear": "Clear",
+  "detail.modFilterNoMatches":
+    "No releases match the current compatibility filters.",
+  "detail.modFilterCount": "{shown} / {total}",
+  "detail.openWithLauncher": "Open with launcher",
+  "detail.modpackReadyTitle": "Modpack ready to import",
+  "detail.modpackReadyDesc": "Saved: {asset}",
   "detail.tabsAria": "Repository sections",
   "detail.tabRelease": "Latest release & downloads",
   "detail.tabReadme": "README",
@@ -181,6 +221,8 @@ export const en: TranslationSchema = {
   "detail.backToLatest": "Back to latest ({version})",
   "detail.badgeLatest": "Latest",
   "detail.badgePrerelease": "Pre-release",
+  "detail.badgeBeta": "Beta",
+  "detail.badgeAlpha": "Alpha",
   "detail.badgeDraft": "Draft",
   "detail.badgeInstalled": "Installed",
   "detail.published": "Published {date}",
@@ -233,6 +275,9 @@ export const en: TranslationSchema = {
   "asset.vtRescan": "Rescan",
   "asset.vtScan": "Scan",
   "asset.download": "Download",
+  "asset.openOnProvider": "Open on {provider}",
+  "asset.externalOnlyTooltip":
+    "The author disabled third-party direct downloads. Opens in your browser.",
   "asset.vtMissingKeyMsg":
     "Add your free VirusTotal API key in Settings to scan files before downloading.",
   "asset.goToSettings": "Open Settings",
@@ -266,6 +311,8 @@ export const en: TranslationSchema = {
   "asset.vtErrorFallback": "VirusTotal scan failed.",
   "asset.shaVerified": "SHA-256 verified",
   "asset.shaVerifiedTitle": "Integrity verified · SHA-256: {hash}",
+  "asset.sha512Verified": "SHA-512 verified",
+  "asset.sha512VerifiedTitle": "Integrity verified · SHA-512: {hash}",
   "asset.shaUnavailable": "No checksum",
   "asset.shaUnavailableTitle": "Release provides no checksum · Computed SHA-256: {hash}",
 
@@ -296,6 +343,11 @@ export const en: TranslationSchema = {
   "downloadSetup.baseDirLabel": "Base install folder",
   "downloadSetup.resetDefaultDir": "Restore default folder",
   "downloadSetup.customDirHint": "This repository uses a custom folder: ",
+  "downloadSetup.targetDirLabel": "Destination folder for this project",
+  "downloadSetup.mcTargetDirHint":
+    "Automatic Minecraft routing. You can pick a custom folder if you use a separate instance (e.g. Prism Launcher).",
+  "downloadSetup.overrideRepoDirBtn": "Change only for this project",
+  "downloadSetup.resetRepoDirBtn": "Use automatic path",
   "downloadSetup.saveToHintBefore": "Will be saved to ",
   "downloadSetup.saveToHintAfter": " → subfolder ",
   "downloadSetup.autoExtractTitle": "Extract .zip automatically",
@@ -397,6 +449,17 @@ export const en: TranslationSchema = {
   "settings.askBeforeDownloadDesc":
     "Show the quick download setup modal next time you download an asset.",
   "settings.customDirsTitle": "Custom folders per repository",
+  "settings.mcSectionTitle": "Minecraft",
+  "settings.mcModsDirLabel": "Minecraft mods folder",
+  "settings.mcModsDirReset": "Reset default mods folder",
+  "settings.mcModsDirSavedToast": "Minecraft mods folder saved",
+  "settings.mcModsDirResetToast": "Mods folder reset to default",
+  "settings.mcModpacksDirLabel": "Modpacks folder",
+  "settings.mcModpacksDirReset": "Reset default modpacks folder",
+  "settings.mcModpacksDirHint":
+    "Modpacks (.mrpack / .zip) are saved without extracting, ready to import in Prism Launcher, Modrinth App, or similar. Resource packs and shaders are routed next to mods.",
+  "settings.mcModpacksDirSavedToast": "Modpacks folder saved",
+  "settings.mcModpacksDirResetToast": "Modpacks folder reset to default",
   "settings.customDirsDesc":
     "Optional: override the destination folder (e.g. another drive) for a specific repository.",
   "settings.customDirsEmpty":
@@ -418,6 +481,10 @@ export const en: TranslationSchema = {
   "settings.tokensGitlabPlaceholder": "glpat-...",
   "settings.tokensCodebergLabel": "Codeberg",
   "settings.tokensCodebergPlaceholder": "Codeberg token...",
+  "settings.tokensCurseforgeLabel": "CurseForge API Key",
+  "settings.tokensCurseforgePlaceholder": "CurseForge API key...",
+  "settings.tokensCurseforgeHint":
+    "Only needed if you want to track CurseForge projects. Modrinth and Hangar work without a key.",
   "settings.tokensShowAria": "Show {name} token",
   "settings.tokensHideAria": "Hide {name} token",
   "settings.tokensSavedToast": "{name} token saved",
@@ -519,7 +586,7 @@ export const en: TranslationSchema = {
   "settings.aboutPrivacyLink": "Read policy",
   "settings.kw.language": "language idioma spanish english español locale",
   "settings.kw.downloads":
-    "downloads descargas folder carpeta path ruta zip extract backup custom override",
+    "downloads descargas folder carpeta path ruta zip extract backup custom override minecraft mods modpacks mrpack resourcepacks shaderpacks prism modrinth",
   "settings.kw.onboarding":
     "welcome wizard onboarding setup asistente bienvenida language theme",
   "settings.kw.appearance":
@@ -533,7 +600,7 @@ export const en: TranslationSchema = {
   "settings.kw.checksum":
     "sha256 sha-256 checksum hash integrity digest verification verify sha256sums security seguridad",
   "settings.kw.pat":
-    "github gitlab codeberg gitea forgejo self-hosted host domain dominio token pat personal access token private rate limit 304 etag security seguridad",
+    "github gitlab codeberg gitea forgejo curseforge modrinth hangar minecraft api key self-hosted host domain dominio token pat personal access token private rate limit 304 etag security seguridad",
   "settings.kw.about": "about acerca portdock version info",
   "settings.kw.dataDir":
     "config data directory folder carpeta json local state portdock_state.json open",

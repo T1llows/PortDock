@@ -7,7 +7,7 @@ import { normalizeLanguage, useI18n, type Language } from "./i18n";
 import { localizeBackendError } from "./i18n/errors";
 import { applyAppearance, normalizeAppearance } from "./theme/theme";
 import { ToastHost } from "./components/ToastHost";
-import { AddRepoModal } from "./components/AddRepoModal";
+import { AddRepoModal, type ModFiltersPayload } from "./components/AddRepoModal";
 import { ChecksumMismatchModal } from "./components/ChecksumMismatchModal";
 import {
   DownloadSetupModal,
@@ -19,11 +19,14 @@ import { SelectExecutableModal } from "./components/SelectExecutableModal";
 import { SettingsView, type SettingsCategory } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { ThemeOnboardingModal } from "./components/ThemeOnboardingModal";
+import { isMinecraftProvider } from "./utils/providers";
 import type {
   AppearanceSettings,
   AppSettings,
   AssetInfo,
+  ChecksumAlgorithm,
   ChecksumVerification,
+  DefaultMinecraftDirs,
   DownloadProgressEvent,
   InstallStrategy,
   TrackedRepo,
@@ -41,6 +44,13 @@ interface DownloadSetupModalState {
   repo: TrackedRepo;
   releaseTag: string;
   asset: AssetInfo;
+  resolvedTargetDir: string | null;
+}
+
+interface CompletedModpackInfo {
+  filePath: string;
+  assetName: string;
+  releaseTag: string;
 }
 
 interface ExecModalState {
@@ -55,6 +65,7 @@ interface ChecksumMismatchModalState {
   asset: AssetInfo;
   expected: string;
   actual: string;
+  algorithm?: ChecksumAlgorithm | null;
 }
 
 function generateDownloadId(): string {
@@ -76,10 +87,17 @@ export function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingRepo, setEditingRepo] = useState<TrackedRepo | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
-    providerTokens: { github: null, gitlab: null, codeberg: null },
+    providerTokens: {
+      github: null,
+      gitlab: null,
+      codeberg: null,
+      curseforge: null,
+    },
     customHostTokens: {},
     virustotalApiKey: null,
     baseInstallDir: null,
+    minecraftModsDir: null,
+    minecraftModpacksDir: null,
     autoExtractZip: true,
     deleteZipAfterExtract: true,
     verifySha256: true,
@@ -108,6 +126,11 @@ export function App() {
   }, [settings.appearance]);
   const [dataDirPath, setDataDirPath] = useState("");
   const [defaultInstallDir, setDefaultInstallDir] = useState("");
+  const [defaultMinecraftDirs, setDefaultMinecraftDirs] =
+    useState<DefaultMinecraftDirs>({ modsDir: "", modpacksDir: "" });
+  const [completedModpackByRepo, setCompletedModpackByRepo] = useState<
+    Record<string, CompletedModpackInfo>
+  >({});
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [isCheckingAll, setIsCheckingAll] = useState(false);
   const [statusByRepo, setStatusByRepo] = useState<
@@ -135,12 +158,13 @@ export function App() {
   useEffect(() => {
     async function bootstrap() {
       try {
-        const [repos, loadedSettings, dirPath, defInstallDir] =
+        const [repos, loadedSettings, dirPath, defInstallDir, defMcDirs] =
           await Promise.all([
             api.listRepositories(),
             api.getSettings(),
             api.getDataDirPath(),
             api.getDefaultInstallDir(),
+            api.getDefaultMinecraftDirs(),
           ]);
         const loadedLang = normalizeLanguage(loadedSettings.language);
         if (loadedLang) {
@@ -153,6 +177,7 @@ export function App() {
             github: loadedSettings.providerTokens?.github ?? null,
             gitlab: loadedSettings.providerTokens?.gitlab ?? null,
             codeberg: loadedSettings.providerTokens?.codeberg ?? null,
+            curseforge: loadedSettings.providerTokens?.curseforge ?? null,
           },
           customHostTokens: loadedSettings.customHostTokens ?? {},
           language: loadedLang,
@@ -161,6 +186,7 @@ export function App() {
         setSettingsLoaded(true);
         setDataDirPath(dirPath);
         setDefaultInstallDir(defInstallDir);
+        setDefaultMinecraftDirs(defMcDirs);
         if (repos.length > 0) {
           setSelectedId(repos[0].id);
         }
@@ -278,13 +304,30 @@ export function App() {
     alias: string;
     provider: string;
     baseUrl: string;
+    modFilters?: ModFiltersPayload;
   }) {
-    const created = await api.addRepository(
+    let created = await api.addRepository(
       payload.input,
       payload.alias,
       payload.provider,
       payload.baseUrl,
     );
+
+    if (
+      payload.modFilters &&
+      isMinecraftProvider(created.provider) &&
+      (payload.modFilters.preferredLoader ||
+        payload.modFilters.preferredGameVersion ||
+        payload.modFilters.includePrereleases)
+    ) {
+      created = await api.setRepoModFilters(
+        created.id,
+        payload.modFilters.preferredLoader,
+        payload.modFilters.preferredGameVersion,
+        payload.modFilters.includePrereleases,
+      );
+    }
+
     setRepositories((prev) => [...prev, created]);
     setSelectedId(created.id);
     setShowSettings(false);
@@ -300,15 +343,34 @@ export function App() {
       alias: string;
       provider: string;
       baseUrl: string;
+      modFilters?: ModFiltersPayload;
+      customInstallDir?: string | null;
     },
   ) {
-    const updated = await api.updateRepository(
+    let updated = await api.updateRepository(
       repo.id,
       payload.input,
       payload.alias,
       payload.provider,
       payload.baseUrl,
     );
+
+    if (payload.modFilters && isMinecraftProvider(updated.provider)) {
+      updated = await api.setRepoModFilters(
+        updated.id,
+        payload.modFilters.preferredLoader,
+        payload.modFilters.preferredGameVersion,
+        payload.modFilters.includePrereleases,
+      );
+    }
+
+    if (payload.customInstallDir !== undefined) {
+      updated = await api.setRepoCustomInstallDir(
+        updated.id,
+        payload.customInstallDir,
+      );
+    }
+
     const coordinatesChanged =
       updated.provider !== repo.provider ||
       updated.baseUrl.toLowerCase() !== repo.baseUrl.toLowerCase() ||
@@ -478,6 +540,7 @@ export function App() {
           asset,
           expected: result.checksum.expected,
           actual: result.checksum.actual,
+          algorithm: result.checksum.algorithm ?? null,
         });
         return;
       }
@@ -492,6 +555,19 @@ export function App() {
       setRepositories((prev) =>
         prev.map((r) => (r.id === repo.id ? result.repo : r)),
       );
+      if (
+        result.savedFilePath &&
+        result.savedFilePath.toLowerCase().endsWith(".mrpack")
+      ) {
+        setCompletedModpackByRepo((prev) => ({
+          ...prev,
+          [repo.id]: {
+            filePath: result.savedFilePath!,
+            assetName: asset.name,
+            releaseTag,
+          },
+        }));
+      }
       const backupNote = result.backupPath
         ? t("app.downloadBackupNote", { path: result.backupPath })
         : "";
@@ -529,6 +605,7 @@ export function App() {
             stage: "completed",
             percentage: 100,
             checksum: result.checksum,
+            savedFilePath: result.savedFilePath ?? null,
           },
         };
       });
@@ -565,7 +642,7 @@ export function App() {
   ) {
     setErrorByRepo((prev) => ({ ...prev, [repo.id]: null }));
     try {
-      const info = await api.checkExistingInstallation(repo.id);
+      const info = await api.checkExistingInstallation(repo.id, asset.name);
       if (info.exists) {
         setConflictModal({
           repo,
@@ -590,9 +667,25 @@ export function App() {
     releaseTag: string,
     asset: AssetInfo,
   ) {
-    if (!settings.downloadSetupCompleted) {
-      setDownloadSetupModal({ repo, releaseTag, asset });
-      return;
+    if (!settings.downloadSetupCompleted || isMinecraftProvider(repo.provider)) {
+      let resolvedTargetDir: string | null = null;
+      try {
+        resolvedTargetDir = await api.resolveRepoDownloadDir(
+          repo.id,
+          asset.name,
+        );
+      } catch {
+        resolvedTargetDir = null;
+      }
+      if (!settings.downloadSetupCompleted) {
+        setDownloadSetupModal({
+          repo,
+          releaseTag,
+          asset,
+          resolvedTargetDir,
+        });
+        return;
+      }
     }
     await proceedWithDownload(repo, releaseTag, asset);
   }
@@ -600,6 +693,7 @@ export function App() {
   async function handleDownloadSetupConfirm(prefs: DownloadSetupPrefs) {
     if (!downloadSetupModal) return;
     const payload = downloadSetupModal;
+    let targetRepo = payload.repo;
     await handleSaveSettings({
       ...settings,
       baseInstallDir: prefs.baseInstallDir,
@@ -607,8 +701,29 @@ export function App() {
       deleteZipAfterExtract: prefs.deleteZipAfterExtract,
       downloadSetupCompleted: prefs.rememberPreferences,
     });
+    if (prefs.repoCustomInstallDir !== undefined) {
+      targetRepo = await api.setRepoCustomInstallDir(
+        payload.repo.id,
+        prefs.repoCustomInstallDir,
+      );
+      setRepositories((prev) =>
+        prev.map((r) => (r.id === targetRepo.id ? targetRepo : r)),
+      );
+    }
     setDownloadSetupModal(null);
-    await proceedWithDownload(payload.repo, payload.releaseTag, payload.asset);
+    await proceedWithDownload(targetRepo, payload.releaseTag, payload.asset);
+  }
+
+  async function handleOpenDownloadedFile(filePath: string) {
+    try {
+      await api.openDownloadedFile(filePath);
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        title: t("app.openFileError"),
+        message: localizeBackendError(err, t, "app.openFileError"),
+      });
+    }
   }
 
   async function handleDiscardMismatch() {
@@ -844,6 +959,7 @@ export function App() {
             repositories={repositories}
             dataDirPath={dataDirPath}
             defaultInstallDir={defaultInstallDir}
+            defaultMinecraftDirs={defaultMinecraftDirs}
             initialCategory={settingsInitialCategory}
             onClose={() => setShowSettings(false)}
             onReopenOnboarding={() => setReopenOnboarding(true)}
@@ -883,6 +999,17 @@ export function App() {
             onRepoUpdated={handleRepoUpdated}
             hasVirusTotalApiKey={Boolean(settings.virustotalApiKey?.trim())}
             checksumByAsset={checksumByAsset}
+            completedModpack={completedModpackByRepo[selectedRepo.id] ?? null}
+            onDismissModpackBanner={() =>
+              setCompletedModpackByRepo((prev) => {
+                const next = { ...prev };
+                delete next[selectedRepo.id];
+                return next;
+              })
+            }
+            onOpenDownloadedFile={(filePath) =>
+              void handleOpenDownloadedFile(filePath)
+            }
             onOpenSettings={() => {
               setSettingsInitialCategory("security");
               setShowSettings(true);
@@ -945,6 +1072,8 @@ export function App() {
           repoName={downloadSetupModal.repo.repo}
           assetName={downloadSetupModal.asset.name}
           customInstallDir={downloadSetupModal.repo.customInstallDir}
+          resolvedTargetDir={downloadSetupModal.resolvedTargetDir}
+          isMinecraft={isMinecraftProvider(downloadSetupModal.repo.provider)}
           initialBaseDir={settings.baseInstallDir}
           defaultInstallDir={defaultInstallDir}
           initialAutoExtractZip={settings.autoExtractZip}
@@ -1007,6 +1136,7 @@ export function App() {
           releaseTag={checksumMismatchModal.releaseTag}
           expected={checksumMismatchModal.expected}
           actual={checksumMismatchModal.actual}
+          algorithm={checksumMismatchModal.algorithm}
           onDiscard={handleDiscardMismatch}
           onContinue={handleContinueMismatch}
         />

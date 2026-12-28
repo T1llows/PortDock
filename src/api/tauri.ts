@@ -5,6 +5,7 @@ import type {
   AppSettings,
   CheckAllItem,
   CheckUpdateResponse,
+  DefaultMinecraftDirs,
   DownloadProgressEvent,
   DownloadResult,
   ExistingInstallInfo,
@@ -144,9 +145,31 @@ export const api = {
     return invoke<string>("get_default_install_dir");
   },
 
-  checkExistingInstallation(repoId: string): Promise<ExistingInstallInfo> {
+  getDefaultMinecraftDirs(): Promise<DefaultMinecraftDirs> {
+    return invoke<DefaultMinecraftDirs>("get_default_minecraft_dirs");
+  },
+
+  resolveRepoDownloadDir(
+    repoId: string,
+    assetName?: string | null,
+  ): Promise<string> {
+    return invoke<string>("resolve_repo_download_dir", {
+      repoId,
+      assetName: assetName ?? null,
+    });
+  },
+
+  openDownloadedFile(path: string): Promise<void> {
+    return invoke<void>("open_downloaded_file", { path });
+  },
+
+  checkExistingInstallation(
+    repoId: string,
+    assetName?: string | null,
+  ): Promise<ExistingInstallInfo> {
     return invoke<ExistingInstallInfo>("check_existing_installation", {
       repoId,
+      assetName: assetName ?? null,
     });
   },
 
@@ -197,6 +220,20 @@ export const api = {
     return invoke<TrackedRepo>("set_repo_custom_install_dir", {
       id,
       customInstallDir: customInstallDir?.trim() || null,
+    });
+  },
+
+  setRepoModFilters(
+    id: string,
+    preferredLoader: string | null,
+    preferredGameVersion: string | null,
+    includePrereleases: boolean,
+  ): Promise<TrackedRepo> {
+    return invoke<TrackedRepo>("set_repo_mod_filters", {
+      id,
+      preferredLoader: preferredLoader?.trim() || null,
+      preferredGameVersion: preferredGameVersion?.trim() || null,
+      includePrereleases,
     });
   },
 

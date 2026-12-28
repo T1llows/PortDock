@@ -1,15 +1,27 @@
-import type { ProviderKind, TrackedRepo } from "../types";
+import type { ProviderKind, ReleaseInfo, TrackedRepo } from "../types";
 
 export const DEFAULT_GITHUB_BASE_URL = "https://github.com";
 export const DEFAULT_CODEBERG_BASE_URL = "https://codeberg.org";
 export const DEFAULT_GITLAB_BASE_URL = "https://gitlab.com";
+export const DEFAULT_MODRINTH_BASE_URL = "https://modrinth.com";
+export const DEFAULT_HANGAR_BASE_URL = "https://hangar.papermc.io";
+export const DEFAULT_CURSEFORGE_BASE_URL = "https://www.curseforge.com";
 
 export type ProviderPreset =
   | "github"
   | "codeberg"
   | "gitlab"
+  | "modrinth"
+  | "hangar"
+  | "curseforge"
   | "gitea-custom"
   | "gitlab-custom";
+
+export type ProviderBadgeVariant =
+  | "modrinth"
+  | "curseforge"
+  | "hangar"
+  | "default";
 
 export interface ProviderPresetOption {
   id: ProviderPreset;
@@ -42,6 +54,27 @@ export const PROVIDER_PRESET_OPTIONS: ProviderPresetOption[] = [
     isCustom: false,
   },
   {
+    id: "modrinth",
+    label: "Modrinth",
+    provider: "modrinth",
+    defaultBaseUrl: DEFAULT_MODRINTH_BASE_URL,
+    isCustom: false,
+  },
+  {
+    id: "hangar",
+    label: "Hangar (PaperMC)",
+    provider: "hangar",
+    defaultBaseUrl: DEFAULT_HANGAR_BASE_URL,
+    isCustom: false,
+  },
+  {
+    id: "curseforge",
+    label: "CurseForge",
+    provider: "curseforge",
+    defaultBaseUrl: DEFAULT_CURSEFORGE_BASE_URL,
+    isCustom: false,
+  },
+  {
     id: "gitea-custom",
     label: "Gitea / Forgejo (Host personalizado)",
     provider: "gitea",
@@ -56,6 +89,149 @@ export const PROVIDER_PRESET_OPTIONS: ProviderPresetOption[] = [
     isCustom: true,
   },
 ];
+
+export const MC_LOADER_OPTIONS: string[] = [
+  "fabric",
+  "forge",
+  "neoforge",
+  "quilt",
+  "paper",
+  "velocity",
+  "waterfall",
+  "spigot",
+  "purpur",
+  "folia",
+];
+
+export const MC_COMMON_VERSIONS: string[] = [
+  "1.21.4",
+  "1.21.3",
+  "1.21.1",
+  "1.21",
+  "1.20.6",
+  "1.20.4",
+  "1.20.1",
+  "1.19.4",
+  "1.19.2",
+  "1.18.2",
+  "1.16.5",
+];
+
+const LOADER_LABELS: Record<string, string> = {
+  fabric: "Fabric",
+  forge: "Forge",
+  neoforge: "NeoForge",
+  quilt: "Quilt",
+  paper: "Paper",
+  velocity: "Velocity",
+  waterfall: "Waterfall",
+  spigot: "Spigot",
+  purpur: "Purpur",
+  folia: "Folia",
+  bukkit: "Bukkit",
+  bungeecord: "BungeeCord",
+  liteloader: "LiteLoader",
+  rift: "Rift",
+  datapack: "Datapack",
+  minecraft: "Minecraft",
+};
+
+export function isMinecraftProvider(
+  kind: ProviderKind | ProviderPreset,
+): boolean {
+  return kind === "modrinth" || kind === "hangar" || kind === "curseforge";
+}
+
+export function formatLoaderLabel(loader: string): string {
+  const lower = loader.trim().toLowerCase();
+  if (!lower) return loader;
+  return (
+    LOADER_LABELS[lower] ?? lower.charAt(0).toUpperCase() + lower.slice(1)
+  );
+}
+
+function compareMcVersionsDesc(a: string, b: string): number {
+  const pa = a.split(".").map((n) => parseInt(n, 10));
+  const pb = b.split(".").map((n) => parseInt(n, 10));
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const na = Number.isFinite(pa[i]) ? pa[i] : -1;
+    const nb = Number.isFinite(pb[i]) ? pb[i] : -1;
+    if (na !== nb) return nb - na;
+  }
+  return b.localeCompare(a);
+}
+
+export function formatGameVersionsPill(
+  versions: string[] | undefined,
+): { short: string; full: string } | null {
+  if (!versions || versions.length === 0) return null;
+  const unique = Array.from(
+    new Set(versions.map((v) => v.trim()).filter(Boolean)),
+  );
+  if (unique.length === 0) return null;
+
+  const sorted = [...unique].sort(compareMcVersionsDesc);
+  const full = sorted.join(", ");
+
+  if (sorted.length === 1) {
+    return { short: `MC ${sorted[0]}`, full };
+  }
+
+  const newest = sorted[0];
+  const oldest = sorted[sorted.length - 1];
+  const bothSemver =
+    /^\d+\.\d+(\.\d+)?$/.test(newest) && /^\d+\.\d+(\.\d+)?$/.test(oldest);
+
+  if (bothSemver && sorted.length >= 2) {
+    return {
+      short: `MC ${oldest} – ${newest}`,
+      full,
+    };
+  }
+
+  return {
+    short: `MC ${newest} (+${sorted.length - 1})`,
+    full,
+  };
+}
+
+export function releaseMatchesModFilters(
+  release: ReleaseInfo,
+  preferredLoader: string | null | undefined,
+  preferredGameVersion: string | null | undefined,
+  includePrereleases: boolean,
+): boolean {
+  if (release.draft) return false;
+
+  const loader = preferredLoader?.trim();
+  if (loader) {
+    const matchesLoader = (release.loaders ?? []).some(
+      (l) => l.toLowerCase() === loader.toLowerCase(),
+    );
+    if (!matchesLoader) return false;
+  }
+
+  const gameVer = preferredGameVersion?.trim();
+  if (gameVer) {
+    const matchesGameVer = (release.gameVersions ?? []).some(
+      (v) => v.toLowerCase() === gameVer.toLowerCase(),
+    );
+    if (!matchesGameVer) return false;
+  }
+
+  if (!includePrereleases) {
+    const isChannelPrerelease =
+      release.channel != null &&
+      release.channel.trim() !== "" &&
+      release.channel.toLowerCase() !== "release";
+    if (release.prerelease || isChannelPrerelease) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 export function getPresetOption(preset: ProviderPreset): ProviderPresetOption {
   return (
@@ -86,6 +262,11 @@ export function detectPresetFromRepo(
   baseUrl: string,
 ): ProviderPreset {
   const host = extractHost(baseUrl).toLowerCase();
+  if (provider === "modrinth" || host === "modrinth.com") return "modrinth";
+  if (provider === "hangar" || host === "hangar.papermc.io") return "hangar";
+  if (provider === "curseforge" || host === "curseforge.com") {
+    return "curseforge";
+  }
   if (provider === "github" || host === "github.com") return "github";
   if (provider === "gitea" && host === "codeberg.org") return "codeberg";
   if (provider === "gitlab" && host === "gitlab.com") return "gitlab";
@@ -94,19 +275,45 @@ export function detectPresetFromRepo(
 }
 
 export function getRepoWebUrl(
-  repo: Pick<TrackedRepo, "baseUrl" | "owner" | "repo">,
+  repo: Pick<TrackedRepo, "provider" | "baseUrl" | "owner" | "repo">,
 ): string {
-  return `${normalizeBaseUrl(repo.baseUrl)}/${repo.owner}/${repo.repo}`;
+  const base = normalizeBaseUrl(repo.baseUrl);
+  if (repo.provider === "curseforge") {
+    if (
+      repo.owner.toLowerCase() === "minecraft" &&
+      /^\d+$/.test(repo.repo.trim())
+    ) {
+      return `${base}/projects/${repo.repo.trim()}`;
+    }
+    return `${base}/minecraft/${repo.owner}/${repo.repo}`;
+  }
+  return `${base}/${repo.owner}/${repo.repo}`;
 }
 
 export function getProviderDisplayInfo(
   repo: Pick<TrackedRepo, "provider" | "baseUrl">,
-): { label: string; host: string; fullLabel: string } {
+): {
+  label: string;
+  host: string;
+  fullLabel: string;
+  variant: ProviderBadgeVariant;
+} {
   const host = extractHost(repo.baseUrl);
   const hostLower = host.toLowerCase();
 
   let label: string;
-  if (repo.provider === "github") {
+  let variant: ProviderBadgeVariant = "default";
+
+  if (repo.provider === "modrinth") {
+    label = "Modrinth";
+    variant = "modrinth";
+  } else if (repo.provider === "hangar") {
+    label = "Hangar";
+    variant = "hangar";
+  } else if (repo.provider === "curseforge") {
+    label = "CurseForge";
+    variant = "curseforge";
+  } else if (repo.provider === "github") {
     label = "GitHub";
   } else if (repo.provider === "gitlab") {
     label = "GitLab";
@@ -116,12 +323,19 @@ export function getProviderDisplayInfo(
     label = "Gitea";
   }
 
+  const isKnownHost =
+    hostLower === "github.com" ||
+    hostLower === "codeberg.org" ||
+    hostLower === "gitlab.com" ||
+    hostLower === "modrinth.com" ||
+    hostLower === "hangar.papermc.io" ||
+    hostLower === "curseforge.com";
+
   return {
     label,
     host,
-    fullLabel: hostLower === "github.com" || hostLower === "codeberg.org" || hostLower === "gitlab.com"
-      ? label
-      : `${label} · ${host}`,
+    fullLabel: isKnownHost ? label : `${label} · ${host}`,
+    variant,
   };
 }
 
@@ -129,6 +343,31 @@ export interface ParsedPastedUrl {
   preset: ProviderPreset;
   baseUrl: string;
   slug: string;
+}
+
+function normalizeModrinthCategory(raw: string): string {
+  switch (raw.trim().toLowerCase()) {
+    case "mod":
+    case "mods":
+      return "mod";
+    case "plugin":
+    case "plugins":
+      return "plugin";
+    case "shader":
+    case "shaders":
+      return "shader";
+    case "modpack":
+    case "modpacks":
+      return "modpack";
+    case "resourcepack":
+    case "resourcepacks":
+      return "resourcepack";
+    case "datapack":
+    case "datapacks":
+      return "datapack";
+    default:
+      return "project";
+  }
 }
 
 /**
@@ -149,15 +388,88 @@ export function parsePastedRepoUrl(
     .replace(/\/+$/, "");
 
   const parts = cleaned.split("/").filter(Boolean);
-  const looksLikeHostUrl =
-    hasScheme || (parts.length >= 3 && parts[0].replace(/^www\./i, "").includes("."));
+  const hostNoWww = (parts[0] ?? "").replace(/^www\./i, "");
+  const hostLower = hostNoWww.toLowerCase();
 
-  if (!looksLikeHostUrl || parts.length < 3) return null;
+  const looksLikeHostUrl =
+    hasScheme ||
+    (parts.length >= 2 &&
+      (hostLower === "modrinth.com" ||
+        hostLower === "hangar.papermc.io" ||
+        hostLower === "curseforge.com")) ||
+    (parts.length >= 3 && hostNoWww.includes("."));
+
+  if (!looksLikeHostUrl || parts.length < 2) return null;
+
+  const pathPartsRaw = parts.slice(1).filter(Boolean);
+  if (pathPartsRaw.length === 0) return null;
+
+  // Modrinth: /mod/<slug>, /plugin/<slug>, ..., or /<slug>
+  if (hostLower === "modrinth.com") {
+    if (pathPartsRaw.length === 1) {
+      return {
+        preset: "modrinth",
+        baseUrl: DEFAULT_MODRINTH_BASE_URL,
+        slug: `project/${pathPartsRaw[0]}`,
+      };
+    }
+    const category = normalizeModrinthCategory(pathPartsRaw[0]);
+    const slug = pathPartsRaw[1];
+    if (!slug) return null;
+    return {
+      preset: "modrinth",
+      baseUrl: DEFAULT_MODRINTH_BASE_URL,
+      slug: `${category}/${slug}`,
+    };
+  }
+
+  // Hangar: /<author>/<slug>
+  if (hostLower === "hangar.papermc.io") {
+    if (pathPartsRaw.length < 2) return null;
+    return {
+      preset: "hangar",
+      baseUrl: DEFAULT_HANGAR_BASE_URL,
+      slug: `${pathPartsRaw[0]}/${pathPartsRaw[1]}`,
+    };
+  }
+
+  // CurseForge: /minecraft/<class>/<slug>, /projects/<id>, or /<class>/<slug>
+  if (hostLower === "curseforge.com") {
+    if (
+      pathPartsRaw.length >= 2 &&
+      pathPartsRaw[0].toLowerCase() === "projects" &&
+      /^\d+$/.test(pathPartsRaw[1])
+    ) {
+      return {
+        preset: "curseforge",
+        baseUrl: DEFAULT_CURSEFORGE_BASE_URL,
+        slug: `minecraft/${pathPartsRaw[1]}`,
+      };
+    }
+    if (
+      pathPartsRaw.length >= 3 &&
+      pathPartsRaw[0].toLowerCase() === "minecraft"
+    ) {
+      return {
+        preset: "curseforge",
+        baseUrl: DEFAULT_CURSEFORGE_BASE_URL,
+        slug: `${pathPartsRaw[1].toLowerCase()}/${pathPartsRaw[2]}`,
+      };
+    }
+    if (pathPartsRaw.length >= 2) {
+      return {
+        preset: "curseforge",
+        baseUrl: DEFAULT_CURSEFORGE_BASE_URL,
+        slug: `${pathPartsRaw[0].toLowerCase()}/${pathPartsRaw[1]}`,
+      };
+    }
+    return null;
+  }
+
+  if (parts.length < 3) return null;
 
   const scheme = /^http:\/\//i.test(trimmed) ? "http" : "https";
-  const hostNoWww = parts[0].replace(/^www\./i, "");
-  const hostLower = hostNoWww.toLowerCase();
-  const pathRest = parts.slice(1).join("/");
+  const pathRest = pathPartsRaw.join("/");
   const beforeMarker = pathRest.split("/-/")[0];
   const pathParts = beforeMarker.split("/").filter(Boolean);
 
@@ -176,16 +488,20 @@ export function parsePastedRepoUrl(
     preset = "gitlab";
     baseUrl = DEFAULT_GITLAB_BASE_URL;
   } else {
-    preset = currentPreset === "gitlab-custom" || currentPreset === "gitlab"
-      ? "gitlab-custom"
-      : "gitea-custom";
+    preset =
+      currentPreset === "gitlab-custom" || currentPreset === "gitlab"
+        ? "gitlab-custom"
+        : "gitea-custom";
     baseUrl = `${scheme}://${hostNoWww}`;
   }
 
   let owner: string;
   let repoRaw: string;
 
-  if ((preset === "gitlab" || preset === "gitlab-custom") && pathParts.length >= 3) {
+  if (
+    (preset === "gitlab" || preset === "gitlab-custom") &&
+    pathParts.length >= 3
+  ) {
     const stopMarkers = new Set([
       "releases",
       "tags",
@@ -232,6 +548,10 @@ export function getRawRepoRootUrl(
   downloadUrl: string | null | undefined,
 ): string {
   const base = normalizeBaseUrl(repo.baseUrl);
+
+  if (isMinecraftProvider(repo.provider)) {
+    return `${base}/`;
+  }
 
   if (repo.provider === "github") {
     if (downloadUrl) {
@@ -281,6 +601,10 @@ export function getHtmlRepoRootUrl(
 ): string {
   const base = normalizeBaseUrl(repo.baseUrl);
 
+  if (isMinecraftProvider(repo.provider)) {
+    return `${base}/`;
+  }
+
   if (repo.provider === "github") {
     if (htmlUrl) {
       const prefix = `https://github.com/${repo.owner}/${repo.repo}/blob/`;
@@ -328,6 +652,12 @@ export function getReleaseMarkdownUrls(
   releaseTag: string,
 ): { rawBaseUrl: string; htmlBaseUrl: string } {
   const base = normalizeBaseUrl(repo.baseUrl);
+  if (isMinecraftProvider(repo.provider)) {
+    return {
+      rawBaseUrl: `${base}/`,
+      htmlBaseUrl: `${base}/`,
+    };
+  }
   if (repo.provider === "github") {
     return {
       rawBaseUrl: `https://raw.githubusercontent.com/${repo.owner}/${repo.repo}/${releaseTag}/`,

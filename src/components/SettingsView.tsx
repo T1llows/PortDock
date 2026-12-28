@@ -37,7 +37,12 @@ import portdockLogo from "../assets/portdock-icon.svg";
 import { api } from "../api/tauri";
 import { useI18n, type Language, type TranslationKey } from "../i18n";
 import { localizeBackendError } from "../i18n/errors";
-import type { AppearanceSettings, AppSettings, TrackedRepo } from "../types";
+import type {
+  AppearanceSettings,
+  AppSettings,
+  DefaultMinecraftDirs,
+  TrackedRepo,
+} from "../types";
 import { AppearancePanel } from "./AppearancePanel";
 
 export type SettingsCategory =
@@ -52,6 +57,7 @@ interface SettingsViewProps {
   repositories: TrackedRepo[];
   dataDirPath: string;
   defaultInstallDir: string;
+  defaultMinecraftDirs: DefaultMinecraftDirs;
   initialCategory?: SettingsCategory;
   onClose: () => void;
   onReopenOnboarding: () => void;
@@ -67,12 +73,13 @@ const PRIVACY_POLICY_URL =
   "https://gist.github.com/T1llows/ce2b25ae37a3715a04090c77c7d8ca31";
 const VIRUSTOTAL_API_KEY_URL = "https://www.virustotal.com/gui/my-apikey";
 
-type BuiltinTokenProvider = "github" | "gitlab" | "codeberg";
+type BuiltinTokenProvider = "github" | "gitlab" | "codeberg" | "curseforge";
 
 const PROVIDER_TOKEN_ROWS: Array<{
   key: BuiltinTokenProvider;
   labelKey: TranslationKey;
   placeholderKey: TranslationKey;
+  hintKey?: TranslationKey;
 }> = [
   {
     key: "github",
@@ -88,6 +95,12 @@ const PROVIDER_TOKEN_ROWS: Array<{
     key: "codeberg",
     labelKey: "settings.tokensCodebergLabel",
     placeholderKey: "settings.tokensCodebergPlaceholder",
+  },
+  {
+    key: "curseforge",
+    labelKey: "settings.tokensCurseforgeLabel",
+    placeholderKey: "settings.tokensCurseforgePlaceholder",
+    hintKey: "settings.tokensCurseforgeHint",
   },
 ];
 
@@ -184,6 +197,7 @@ export function SettingsView({
   repositories,
   dataDirPath,
   defaultInstallDir,
+  defaultMinecraftDirs,
   initialCategory = "general",
   onClose,
   onReopenOnboarding,
@@ -206,6 +220,7 @@ export function SettingsView({
     github: settings.providerTokens?.github ?? "",
     gitlab: settings.providerTokens?.gitlab ?? "",
     codeberg: settings.providerTokens?.codeberg ?? "",
+    curseforge: settings.providerTokens?.curseforge ?? "",
   });
   const [showProviderToken, setShowProviderToken] = useState<
     Record<BuiltinTokenProvider, boolean>
@@ -213,6 +228,7 @@ export function SettingsView({
     github: false,
     gitlab: false,
     codeberg: false,
+    curseforge: false,
   });
   const [savingProviderToken, setSavingProviderToken] =
     useState<BuiltinTokenProvider | null>(null);
@@ -230,8 +246,14 @@ export function SettingsView({
   const [baseInstallDir, setBaseInstallDir] = useState(
     settings.baseInstallDir ?? "",
   );
+  const [mcModsDir, setMcModsDir] = useState(settings.minecraftModsDir ?? "");
+  const [mcModpacksDir, setMcModpacksDir] = useState(
+    settings.minecraftModpacksDir ?? "",
+  );
   const [showVtKey, setShowVtKey] = useState(false);
   const [savingBaseDir, setSavingBaseDir] = useState(false);
+  const [savingMcModsDir, setSavingMcModsDir] = useState(false);
+  const [savingMcModpacksDir, setSavingMcModpacksDir] = useState(false);
   const [vtSaving, setVtSaving] = useState(false);
   const [vtClearingCache, setVtClearingCache] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -274,16 +296,26 @@ export function SettingsView({
       github: settings.providerTokens?.github ?? "",
       gitlab: settings.providerTokens?.gitlab ?? "",
       codeberg: settings.providerTokens?.codeberg ?? "",
+      curseforge: settings.providerTokens?.curseforge ?? "",
     });
   }, [
     settings.providerTokens?.github,
     settings.providerTokens?.gitlab,
     settings.providerTokens?.codeberg,
+    settings.providerTokens?.curseforge,
   ]);
 
   useEffect(() => {
     setBaseInstallDir(settings.baseInstallDir ?? "");
   }, [settings.baseInstallDir]);
+
+  useEffect(() => {
+    setMcModsDir(settings.minecraftModsDir ?? "");
+  }, [settings.minecraftModsDir]);
+
+  useEffect(() => {
+    setMcModpacksDir(settings.minecraftModpacksDir ?? "");
+  }, [settings.minecraftModpacksDir]);
 
   useEffect(() => {
     setVtApiKey(settings.virustotalApiKey ?? "");
@@ -618,6 +650,88 @@ export function SettingsView({
   async function handleResetBaseDir() {
     setBaseInstallDir("");
     await patchSettings({ baseInstallDir: null });
+  }
+
+  async function handleBrowseMcModsDir() {
+    try {
+      const picked = await api.pickDirectory(
+        mcModsDir.trim() || defaultMinecraftDirs.modsDir || undefined,
+      );
+      if (picked) setMcModsDir(picked);
+    } catch (err) {
+      onNotify(
+        "error",
+        t("settings.pickDirError"),
+        typeof err === "string" ? err : undefined,
+      );
+    }
+  }
+
+  async function handleSaveMcModsDir() {
+    setSavingMcModsDir(true);
+    try {
+      await onSave({
+        ...settings,
+        minecraftModsDir: mcModsDir.trim() || null,
+      });
+      showSavedBadge();
+      onNotify("success", t("settings.mcModsDirSavedToast"));
+    } catch (err) {
+      onNotify(
+        "error",
+        t("settings.saveSettingsError"),
+        typeof err === "string" ? err : undefined,
+      );
+    } finally {
+      setSavingMcModsDir(false);
+    }
+  }
+
+  async function handleResetMcModsDir() {
+    setMcModsDir("");
+    await patchSettings({ minecraftModsDir: null });
+    onNotify("success", t("settings.mcModsDirResetToast"));
+  }
+
+  async function handleBrowseMcModpacksDir() {
+    try {
+      const picked = await api.pickDirectory(
+        mcModpacksDir.trim() || defaultMinecraftDirs.modpacksDir || undefined,
+      );
+      if (picked) setMcModpacksDir(picked);
+    } catch (err) {
+      onNotify(
+        "error",
+        t("settings.pickDirError"),
+        typeof err === "string" ? err : undefined,
+      );
+    }
+  }
+
+  async function handleSaveMcModpacksDir() {
+    setSavingMcModpacksDir(true);
+    try {
+      await onSave({
+        ...settings,
+        minecraftModpacksDir: mcModpacksDir.trim() || null,
+      });
+      showSavedBadge();
+      onNotify("success", t("settings.mcModpacksDirSavedToast"));
+    } catch (err) {
+      onNotify(
+        "error",
+        t("settings.saveSettingsError"),
+        typeof err === "string" ? err : undefined,
+      );
+    } finally {
+      setSavingMcModpacksDir(false);
+    }
+  }
+
+  async function handleResetMcModpacksDir() {
+    setMcModpacksDir("");
+    await patchSettings({ minecraftModpacksDir: null });
+    onNotify("success", t("settings.mcModpacksDirResetToast"));
   }
 
   async function handlePickRepoDir(repo: TrackedRepo) {
@@ -1160,6 +1274,109 @@ export function SettingsView({
                       }
                     />
 
+                    <div className="mc-dirs-section">
+                      <h3>{t("settings.mcSectionTitle")}</h3>
+
+                      <label className="field">
+                        <span>{t("settings.mcModsDirLabel")}</span>
+                        <div className="token-input-row">
+                          <input
+                            type="text"
+                            value={mcModsDir}
+                            onChange={(e) => setMcModsDir(e.target.value)}
+                            placeholder={
+                              defaultMinecraftDirs.modsDir ||
+                              "%APPDATA%\\.minecraft\\mods"
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => void handleBrowseMcModsDir()}
+                          >
+                            <FolderOpen size={15} aria-hidden="true" />
+                            {t("common.browse")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => void handleSaveMcModsDir()}
+                            disabled={
+                              savingMcModsDir ||
+                              mcModsDir.trim() ===
+                                (settings.minecraftModsDir ?? "").trim()
+                            }
+                          >
+                            <Save size={15} aria-hidden="true" />
+                            {savingMcModsDir
+                              ? t("common.saving")
+                              : t("settings.saveBaseDir")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            onClick={() => void handleResetMcModsDir()}
+                            title={t("settings.mcModsDirReset")}
+                            aria-label={t("settings.mcModsDirReset")}
+                            disabled={!mcModsDir}
+                          >
+                            <RotateCcw size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </label>
+
+                      <label className="field">
+                        <span>{t("settings.mcModpacksDirLabel")}</span>
+                        <div className="token-input-row">
+                          <input
+                            type="text"
+                            value={mcModpacksDir}
+                            onChange={(e) => setMcModpacksDir(e.target.value)}
+                            placeholder={
+                              defaultMinecraftDirs.modpacksDir ||
+                              "Desktop/PortDock_Ports/Modpacks"
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => void handleBrowseMcModpacksDir()}
+                          >
+                            <FolderOpen size={15} aria-hidden="true" />
+                            {t("common.browse")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => void handleSaveMcModpacksDir()}
+                            disabled={
+                              savingMcModpacksDir ||
+                              mcModpacksDir.trim() ===
+                                (settings.minecraftModpacksDir ?? "").trim()
+                            }
+                          >
+                            <Save size={15} aria-hidden="true" />
+                            {savingMcModpacksDir
+                              ? t("common.saving")
+                              : t("settings.saveBaseDir")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            onClick={() => void handleResetMcModpacksDir()}
+                            title={t("settings.mcModpacksDirReset")}
+                            aria-label={t("settings.mcModpacksDirReset")}
+                            disabled={!mcModpacksDir}
+                          >
+                            <RotateCcw size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <small className="field-hint">
+                          {t("settings.mcModpacksDirHint")}
+                        </small>
+                      </label>
+                    </div>
+
                     <div className="repo-dir-section">
                       <h3>{t("settings.customDirsTitle")}</h3>
                       <p className="field-hint">{t("settings.customDirsDesc")}</p>
@@ -1528,6 +1745,11 @@ export function SettingsView({
                                 {t("common.clear")}
                               </button>
                             </div>
+                            {row.hintKey && (
+                              <small className="field-hint">
+                                {t(row.hintKey)}
+                              </small>
+                            )}
                           </div>
                         );
                       })}

@@ -18,6 +18,12 @@ export function localizeBackendError(
   const msg = err.trim();
   const lower = msg.toLowerCase();
 
+  if (
+    lower.includes("missingcurseforgekey") ||
+    lower.includes("api key de curseforge")
+  ) {
+    return t("error.missingCurseForgeKey");
+  }
   if (lower.includes("estado interno bloqueado")) {
     return t("error.internalLocked");
   }

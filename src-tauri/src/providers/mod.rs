@@ -1,6 +1,9 @@
+pub mod curseforge;
 pub mod gitea;
 pub mod github;
 pub mod gitlab;
+pub mod hangar;
+pub mod modrinth;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -13,6 +16,14 @@ use thiserror::Error;
 pub const DEFAULT_GITHUB_BASE_URL: &str = "https://github.com";
 pub const DEFAULT_CODEBERG_BASE_URL: &str = "https://codeberg.org";
 pub const DEFAULT_GITLAB_BASE_URL: &str = "https://gitlab.com";
+pub const DEFAULT_MODRINTH_BASE_URL: &str = "https://modrinth.com";
+pub const DEFAULT_HANGAR_BASE_URL: &str = "https://hangar.papermc.io";
+pub const DEFAULT_CURSEFORGE_BASE_URL: &str = "https://www.curseforge.com";
+pub(crate) const MOD_USER_AGENT: &str = concat!(
+    "PortDock/",
+    env!("CARGO_PKG_VERSION"),
+    " (desktop-release-tracker)"
+);
 
 /// Supported release hosting platforms.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -21,6 +32,9 @@ pub enum ProviderKind {
     GitHub,
     Gitea,
     GitLab,
+    Modrinth,
+    Hangar,
+    CurseForge,
 }
 
 impl ProviderKind {
@@ -29,6 +43,9 @@ impl ProviderKind {
             ProviderKind::GitHub => DEFAULT_GITHUB_BASE_URL,
             ProviderKind::Gitea => DEFAULT_CODEBERG_BASE_URL,
             ProviderKind::GitLab => DEFAULT_GITLAB_BASE_URL,
+            ProviderKind::Modrinth => DEFAULT_MODRINTH_BASE_URL,
+            ProviderKind::Hangar => DEFAULT_HANGAR_BASE_URL,
+            ProviderKind::CurseForge => DEFAULT_CURSEFORGE_BASE_URL,
         }
     }
 }
@@ -39,6 +56,9 @@ impl fmt::Display for ProviderKind {
             ProviderKind::GitHub => write!(f, "github"),
             ProviderKind::Gitea => write!(f, "gitea"),
             ProviderKind::GitLab => write!(f, "gitlab"),
+            ProviderKind::Modrinth => write!(f, "modrinth"),
+            ProviderKind::Hangar => write!(f, "hangar"),
+            ProviderKind::CurseForge => write!(f, "curseforge"),
         }
     }
 }
@@ -51,6 +71,9 @@ impl FromStr for ProviderKind {
             "github" | "gh" => Ok(ProviderKind::GitHub),
             "gitea" | "forgejo" | "codeberg" => Ok(ProviderKind::Gitea),
             "gitlab" | "gl" => Ok(ProviderKind::GitLab),
+            "modrinth" | "mr" => Ok(ProviderKind::Modrinth),
+            "hangar" | "papermc" => Ok(ProviderKind::Hangar),
+            "curseforge" | "cf" => Ok(ProviderKind::CurseForge),
             other => Err(ProviderError::UnsupportedProvider(other.to_string())),
         }
     }
@@ -77,6 +100,8 @@ pub struct AssetInfo {
     pub download_count: Option<u64>,
     #[serde(default)]
     pub digest: Option<String>,
+    #[serde(default)]
+    pub external_only: bool,
 }
 
 /// Platform-agnostic representation of a repository release.
@@ -92,6 +117,12 @@ pub struct ReleaseInfo {
     pub prerelease: bool,
     pub draft: bool,
     pub assets: Vec<AssetInfo>,
+    #[serde(default)]
+    pub game_versions: Vec<String>,
+    #[serde(default)]
+    pub loaders: Vec<String>,
+    #[serde(default)]
+    pub channel: Option<String>,
 }
 
 /// Platform-agnostic representation of a repository README.
@@ -124,8 +155,44 @@ pub enum FetchReleasesResult {
     Modified {
         releases: Vec<ReleaseInfo>,
         etag: Option<String>,
+        project_type: Option<String>,
     },
     NotModified,
+}
+
+/// Maps a CurseForge `classId` to PortDock's normalized Minecraft project type.
+pub fn map_curseforge_class_id(class_id: u32) -> Option<&'static str> {
+    match class_id {
+        6 => Some("mod"),
+        4471 => Some("modpack"),
+        12 => Some("resourcepack"),
+        6552 => Some("shader"),
+        5 => Some("plugin"),
+        6945 => Some("datapack"),
+        _ => None,
+    }
+}
+
+/// Infers a normalized Minecraft `project_type` from provider coordinates when available.
+pub fn infer_project_type_from_coords(provider: &ProviderKind, owner: &str) -> Option<String> {
+    let lower = owner.trim().to_ascii_lowercase();
+    match provider {
+        ProviderKind::Modrinth => match lower.as_str() {
+            "mod" | "modpack" | "resourcepack" | "shader" | "plugin" | "datapack" => Some(lower),
+            _ => None,
+        },
+        ProviderKind::CurseForge => match lower.as_str() {
+            "mc-mods" => Some("mod".to_string()),
+            "modpacks" => Some("modpack".to_string()),
+            "texture-packs" => Some("resourcepack".to_string()),
+            "shaders" => Some("shader".to_string()),
+            "bukkit-plugins" => Some("plugin".to_string()),
+            "data-packs" => Some("datapack".to_string()),
+            _ => None,
+        },
+        ProviderKind::Hangar => Some("plugin".to_string()),
+        ProviderKind::GitHub | ProviderKind::Gitea | ProviderKind::GitLab => None,
+    }
 }
 
 /// Errors produced by [`ReleaseProvider`] implementations and repository parsing.
@@ -151,6 +218,9 @@ pub enum ProviderError {
 
     #[error("Proveedor no soportado todavía: {0}")]
     UnsupportedProvider(String),
+
+    #[error("MissingCurseForgeKey: Configura tu API key de CurseForge en Ajustes para consultar este proyecto.")]
+    MissingCurseForgeKey,
 }
 
 /// Extensible interface for fetching releases and README content from any Git host.
@@ -193,9 +263,15 @@ impl ProviderRegistry {
         let github: Arc<dyn ReleaseProvider> = Arc::new(github::GitHubProvider::new());
         let gitea: Arc<dyn ReleaseProvider> = Arc::new(gitea::GiteaProvider::new());
         let gitlab: Arc<dyn ReleaseProvider> = Arc::new(gitlab::GitLabProvider::new());
+        let modrinth: Arc<dyn ReleaseProvider> = Arc::new(modrinth::ModrinthProvider::new());
+        let hangar: Arc<dyn ReleaseProvider> = Arc::new(hangar::HangarProvider::new());
+        let curseforge: Arc<dyn ReleaseProvider> = Arc::new(curseforge::CurseForgeProvider::new());
         providers.insert(github.kind(), github);
         providers.insert(gitea.kind(), gitea);
         providers.insert(gitlab.kind(), gitlab);
+        providers.insert(modrinth.kind(), modrinth);
+        providers.insert(hangar.kind(), hangar);
+        providers.insert(curseforge.kind(), curseforge);
         Self { providers }
     }
 
@@ -218,6 +294,8 @@ impl Default for ProviderRegistry {
 /// - GitHub -> `Authorization: Bearer <token>`
 /// - GitLab (gitlab.com or self-hosted) -> `PRIVATE-TOKEN: <token>`
 /// - Codeberg / Gitea / Forgejo -> `Authorization: token <token>`
+/// - CurseForge -> `x-api-key: <token>`
+/// - Modrinth / Hangar -> none (public APIs)
 pub fn auth_header_for_provider(
     provider: &ProviderKind,
     token: &str,
@@ -231,6 +309,8 @@ pub fn auth_header_for_provider(
         ProviderKind::GitHub => Some(("Authorization", format!("Bearer {trimmed}"))),
         ProviderKind::GitLab => Some(("PRIVATE-TOKEN", trimmed.to_string())),
         ProviderKind::Gitea => Some(("Authorization", format!("token {trimmed}"))),
+        ProviderKind::CurseForge => Some(("x-api-key", trimmed.to_string())),
+        ProviderKind::Modrinth | ProviderKind::Hangar => None,
     }
 }
 
@@ -256,9 +336,16 @@ pub fn url_matches_repo_host(
         return true;
     }
 
-    *provider == ProviderKind::GitHub
+    if *provider == ProviderKind::GitHub
         && repo_host == "github.com"
         && target_host == "api.github.com"
+    {
+        return true;
+    }
+
+    *provider == ProviderKind::CurseForge
+        && repo_host == "curseforge.com"
+        && target_host == "api.curseforge.com"
 }
 
 /// Normalizes a server base URL (ensures `http://` or `https://`, strips query/fragment and trailing `/`).
@@ -308,6 +395,84 @@ fn strip_www(host: &str) -> &str {
 
 fn strip_git_suffix(repo: &str) -> &str {
     repo.strip_suffix(".git").unwrap_or(repo)
+}
+
+fn normalize_modrinth_category(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "mod" | "mods" => "mod",
+        "plugin" | "plugins" => "plugin",
+        "shader" | "shaders" => "shader",
+        "modpack" | "modpacks" => "modpack",
+        "resourcepack" | "resourcepacks" => "resourcepack",
+        "datapack" | "datapacks" => "datapack",
+        _ => "project",
+    }
+}
+
+fn parse_modrinth_path(path: &str) -> Result<(String, String), ProviderError> {
+    let segments: Vec<&str> = path
+        .trim_matches('/')
+        .split('/')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let (category, slug) = match segments.as_slice() {
+        [single] => ("project", *single),
+        [cat, slug, ..] => (normalize_modrinth_category(cat), *slug),
+        [] => {
+            return Err(ProviderError::InvalidRepository(
+                "Usa un slug/ID de Modrinth o una URL como 'https://modrinth.com/mod/sodium'"
+                    .to_string(),
+            ));
+        }
+    };
+
+    if !is_valid_segment(slug) {
+        return Err(ProviderError::InvalidRepository(format!(
+            "'{slug}' no es un slug/ID válido de Modrinth"
+        )));
+    }
+
+    Ok((category.to_string(), slug.to_string()))
+}
+
+fn parse_curseforge_path(path: &str) -> Result<(String, String), ProviderError> {
+    let segments: Vec<&str> = path
+        .trim_matches('/')
+        .split('/')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let (class_part, project_part): (String, &str) = match segments.as_slice() {
+        [single] if single.chars().all(|c| c.is_ascii_digit()) => {
+            ("minecraft".to_string(), *single)
+        }
+        [prefix, id, ..]
+            if prefix.eq_ignore_ascii_case("projects")
+                && id.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            ("minecraft".to_string(), *id)
+        }
+        [game, class, slug, ..] if game.eq_ignore_ascii_case("minecraft") => {
+            (class.to_ascii_lowercase(), *slug)
+        }
+        [class, slug, ..] => (class.to_ascii_lowercase(), *slug),
+        _ => {
+            return Err(ProviderError::InvalidRepository(
+                "Usa un Project ID numérico o una URL como 'https://www.curseforge.com/minecraft/mc-mods/jei'".to_string(),
+            ));
+        }
+    };
+
+    if !is_valid_segment(&class_part) || !is_valid_segment(project_part) {
+        return Err(ProviderError::InvalidRepository(format!(
+            "'{class_part}/{project_part}' contiene caracteres no válidos"
+        )));
+    }
+
+    Ok((class_part, project_part.to_string()))
 }
 
 fn extract_owner_and_repo(
@@ -463,6 +628,18 @@ pub fn parse_repo_input(
             (ProviderKind::Gitea, DEFAULT_CODEBERG_BASE_URL.to_string())
         } else if host_lower == "gitlab.com" {
             (ProviderKind::GitLab, DEFAULT_GITLAB_BASE_URL.to_string())
+        } else if host_lower == "modrinth.com" {
+            (
+                ProviderKind::Modrinth,
+                DEFAULT_MODRINTH_BASE_URL.to_string(),
+            )
+        } else if host_lower == "hangar.papermc.io" {
+            (ProviderKind::Hangar, DEFAULT_HANGAR_BASE_URL.to_string())
+        } else if host_lower == "curseforge.com" {
+            (
+                ProviderKind::CurseForge,
+                DEFAULT_CURSEFORGE_BASE_URL.to_string(),
+            )
         } else {
             let chosen_provider = match parsed_explicit_provider {
                 Some(ProviderKind::GitLab) => ProviderKind::GitLab,
@@ -471,7 +648,11 @@ pub fn parse_repo_input(
             (chosen_provider, format!("{scheme}://{host_no_www}"))
         };
 
-        let (owner, repo) = extract_owner_and_repo(path_part, &provider)?;
+        let (owner, repo) = match provider {
+            ProviderKind::Modrinth => parse_modrinth_path(path_part)?,
+            ProviderKind::CurseForge => parse_curseforge_path(path_part)?,
+            _ => extract_owner_and_repo(path_part, &provider)?,
+        };
         return Ok(ParsedRepo {
             provider,
             base_url,
@@ -480,14 +661,21 @@ pub fn parse_repo_input(
         });
     }
 
-    // Shorthand `owner/repo` (or `group/subgroup/repo` for GitLab).
+    // Shorthand `owner/repo` (or slug/ID for Modrinth/CurseForge, or `group/subgroup/repo` for GitLab).
     let provider = parsed_explicit_provider.unwrap_or(ProviderKind::GitHub);
     let base_url = match provider {
         ProviderKind::GitHub => DEFAULT_GITHUB_BASE_URL.to_string(),
+        ProviderKind::Modrinth => DEFAULT_MODRINTH_BASE_URL.to_string(),
+        ProviderKind::Hangar => DEFAULT_HANGAR_BASE_URL.to_string(),
+        ProviderKind::CurseForge => DEFAULT_CURSEFORGE_BASE_URL.to_string(),
         _ => normalized_explicit_base.unwrap_or_else(|| provider.default_base_url().to_string()),
     };
 
-    let (owner, repo) = extract_owner_and_repo(cleaned, &provider)?;
+    let (owner, repo) = match provider {
+        ProviderKind::Modrinth => parse_modrinth_path(cleaned)?,
+        ProviderKind::CurseForge => parse_curseforge_path(cleaned)?,
+        _ => extract_owner_and_repo(cleaned, &provider)?,
+    };
     Ok(ParsedRepo {
         provider,
         base_url,
@@ -748,5 +936,123 @@ mod tests {
             "https://git.midominio.com",
             "https://codeberg.org/org/repo/releases/download/v1/app.zip"
         ));
+        assert!(url_matches_repo_host(
+            &ProviderKind::CurseForge,
+            "https://www.curseforge.com",
+            "https://api.curseforge.com/v1/mods/238222"
+        ));
+        assert!(!url_matches_repo_host(
+            &ProviderKind::CurseForge,
+            "https://www.curseforge.com",
+            "https://edge.forgecdn.net/files/123/456/mod.jar"
+        ));
+    }
+
+    #[test]
+    fn builds_mod_provider_auth_headers() {
+        assert_eq!(
+            auth_header_for_provider(&ProviderKind::CurseForge, " cf_key_123 "),
+            Some(("x-api-key", "cf_key_123".to_string()))
+        );
+        assert_eq!(
+            auth_header_for_provider(&ProviderKind::Modrinth, "ignored"),
+            None
+        );
+        assert_eq!(
+            auth_header_for_provider(&ProviderKind::Hangar, "ignored"),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_modrinth_urls_and_shorthand() {
+        for (url, expected_owner, expected_repo) in [
+            ("https://modrinth.com/mod/sodium", "mod", "sodium"),
+            (
+                "https://modrinth.com/plugin/luckperms/versions",
+                "plugin",
+                "luckperms",
+            ),
+            (
+                "https://modrinth.com/shader/complementary-reimagined",
+                "shader",
+                "complementary-reimagined",
+            ),
+            (
+                "https://modrinth.com/shaders/iris-pack",
+                "shader",
+                "iris-pack",
+            ),
+            (
+                "https://modrinth.com/modpack/fabulously-optimized",
+                "modpack",
+                "fabulously-optimized",
+            ),
+            (
+                "https://modrinth.com/resourcepack/faithful-32x",
+                "resourcepack",
+                "faithful-32x",
+            ),
+        ] {
+            let parsed = parse_repo_input(url, None, None).unwrap();
+            assert_eq!(parsed.provider, ProviderKind::Modrinth);
+            assert_eq!(parsed.base_url, DEFAULT_MODRINTH_BASE_URL);
+            assert_eq!(parsed.owner, expected_owner);
+            assert_eq!(parsed.repo, expected_repo);
+        }
+
+        let by_id = parse_repo_input("AANobbMI", Some("modrinth"), None).unwrap();
+        assert_eq!(by_id.provider, ProviderKind::Modrinth);
+        assert_eq!(by_id.owner, "project");
+        assert_eq!(by_id.repo, "AANobbMI");
+
+        let by_cat = parse_repo_input("mod/sodium", Some("mr"), None).unwrap();
+        assert_eq!(by_cat.provider, ProviderKind::Modrinth);
+        assert_eq!(by_cat.owner, "mod");
+        assert_eq!(by_cat.repo, "sodium");
+    }
+
+    #[test]
+    fn parses_hangar_urls_and_shorthand() {
+        let from_url = parse_repo_input(
+            "https://hangar.papermc.io/PaperMC/Geyser/versions",
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(from_url.provider, ProviderKind::Hangar);
+        assert_eq!(from_url.base_url, DEFAULT_HANGAR_BASE_URL);
+        assert_eq!(from_url.owner, "PaperMC");
+        assert_eq!(from_url.repo, "Geyser");
+
+        let shorthand = parse_repo_input("ViaVersion/ViaVersion", Some("hangar"), None).unwrap();
+        assert_eq!(shorthand.provider, ProviderKind::Hangar);
+        assert_eq!(shorthand.owner, "ViaVersion");
+        assert_eq!(shorthand.repo, "ViaVersion");
+    }
+
+    #[test]
+    fn parses_curseforge_urls_and_numeric_ids() {
+        let from_url = parse_repo_input(
+            "https://www.curseforge.com/minecraft/mc-mods/jei/files/123456",
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(from_url.provider, ProviderKind::CurseForge);
+        assert_eq!(from_url.base_url, DEFAULT_CURSEFORGE_BASE_URL);
+        assert_eq!(from_url.owner, "mc-mods");
+        assert_eq!(from_url.repo, "jei");
+
+        let from_project_url =
+            parse_repo_input("https://www.curseforge.com/projects/238222", None, None).unwrap();
+        assert_eq!(from_project_url.provider, ProviderKind::CurseForge);
+        assert_eq!(from_project_url.owner, "minecraft");
+        assert_eq!(from_project_url.repo, "238222");
+
+        let numeric = parse_repo_input("238222", Some("curseforge"), None).unwrap();
+        assert_eq!(numeric.provider, ProviderKind::CurseForge);
+        assert_eq!(numeric.owner, "minecraft");
+        assert_eq!(numeric.repo, "238222");
     }
 }

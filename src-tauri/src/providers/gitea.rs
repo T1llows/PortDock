@@ -183,6 +183,7 @@ impl ReleaseProvider for GiteaProvider {
         Ok(FetchReleasesResult::Modified {
             releases,
             etag: new_etag,
+            project_type: None,
         })
     }
 
@@ -345,6 +346,9 @@ fn map_gitea_release(release: GiteaRelease, base: &str, owner: &str, repo: &str)
         prerelease: release.prerelease,
         draft: release.draft,
         assets: release.assets.into_iter().map(AssetInfo::from).collect(),
+        game_versions: Vec::new(),
+        loaders: Vec::new(),
+        channel: None,
     }
 }
 
@@ -413,6 +417,7 @@ impl From<GiteaAsset> for AssetInfo {
             content_type: None,
             download_count: asset.download_count,
             digest: None,
+            external_only: false,
         }
     }
 }

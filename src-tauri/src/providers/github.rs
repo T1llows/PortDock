@@ -146,6 +146,7 @@ impl ReleaseProvider for GitHubProvider {
         Ok(FetchReleasesResult::Modified {
             releases,
             etag: new_etag,
+            project_type: None,
         })
     }
 
@@ -267,6 +268,7 @@ impl From<GitHubAsset> for AssetInfo {
             content_type: asset.content_type,
             download_count: asset.download_count,
             digest: asset.digest,
+            external_only: false,
         }
     }
 }
@@ -287,6 +289,9 @@ impl From<GitHubRelease> for ReleaseInfo {
             prerelease: release.prerelease,
             draft: release.draft,
             assets: release.assets.into_iter().map(AssetInfo::from).collect(),
+            game_versions: Vec::new(),
+            loaders: Vec::new(),
+            channel: None,
         }
     }
 }

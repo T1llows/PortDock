@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -30,12 +30,16 @@ import type {
   VirusTotalError,
 } from "../types";
 import {
+  formatGameVersionsPill,
+  formatLoaderLabel,
   getDirectoryUrl,
   getHtmlRepoRootUrl,
   getProviderDisplayInfo,
   getRawRepoRootUrl,
   getReleaseMarkdownUrls,
   getRepoWebUrl,
+  isMinecraftProvider,
+  releaseMatchesModFilters,
 } from "../utils/providers";
 import { AssetRow, type AssetScanState } from "./AssetRow";
 import { MarkdownViewer } from "./MarkdownViewer";
@@ -64,6 +68,13 @@ interface RepoDetailProps {
   onRepoUpdated: (repo: TrackedRepo) => void;
   hasVirusTotalApiKey: boolean;
   checksumByAsset: Record<string, ChecksumVerification>;
+  completedModpack?: {
+    filePath: string;
+    assetName: string;
+    releaseTag: string;
+  } | null;
+  onDismissModpackBanner?: () => void;
+  onOpenDownloadedFile?: (path: string) => void;
   onOpenSettings: () => void;
 }
 
@@ -122,6 +133,9 @@ export function RepoDetail({
   onRepoUpdated,
   hasVirusTotalApiKey,
   checksumByAsset,
+  completedModpack = null,
+  onDismissModpackBanner,
+  onOpenDownloadedFile,
   onOpenSettings,
 }: RepoDetailProps) {
   const { t, formatDate, formatBytes, formatMb } = useI18n();
@@ -135,6 +149,7 @@ export function RepoDetail({
   const [scanByAsset, setScanByAsset] = useState<Record<string, AssetScanState>>(
     {},
   );
+  const [filterUpdating, setFilterUpdating] = useState(false);
 
   // Reset tab and transient states when switching to another repository.
   useEffect(() => {
@@ -289,7 +304,123 @@ export function RepoDetail({
   const isVerifying = activeDownload?.stage === "verifying";
   const isDownloadComplete = activeDownload?.stage === "completed";
 
-  const defaultRelease = findDefaultRelease(repo.cachedReleases);
+  const isMc = isMinecraftProvider(repo.provider);
+  const prefLoader = repo.preferredLoader ?? "";
+  const prefVersion = repo.preferredGameVersion ?? "";
+  const includePrereleases = Boolean(repo.includePrereleases);
+  const hasActiveModFilters = Boolean(
+    prefLoader || prefVersion || includePrereleases,
+  );
+
+  const availableLoaders = useMemo(() => {
+    const set = new Set<string>();
+    for (const rel of repo.cachedReleases) {
+      for (const l of rel.loaders ?? []) {
+        if (l.trim()) set.add(l.trim().toLowerCase());
+      }
+    }
+    if (prefLoader.trim()) set.add(prefLoader.trim().toLowerCase());
+    return Array.from(set).sort();
+  }, [repo.cachedReleases, prefLoader]);
+
+  const availableGameVersions = useMemo(() => {
+    const set = new Set<string>();
+    for (const rel of repo.cachedReleases) {
+      for (const v of rel.gameVersions ?? []) {
+        if (v.trim()) set.add(v.trim());
+      }
+    }
+    if (prefVersion.trim()) set.add(prefVersion.trim());
+    return Array.from(set).sort((a, b) => {
+      const pa = a.split(".").map((n) => parseInt(n, 10));
+      const pb = b.split(".").map((n) => parseInt(n, 10));
+      const len = Math.max(pa.length, pb.length);
+      for (let i = 0; i < len; i++) {
+        const na = Number.isFinite(pa[i]) ? pa[i] : -1;
+        const nb = Number.isFinite(pb[i]) ? pb[i] : -1;
+        if (na !== nb) return nb - na;
+      }
+      return b.localeCompare(a);
+    });
+  }, [repo.cachedReleases, prefVersion]);
+
+  const visibleReleases = useMemo(() => {
+    if (!isMc) return repo.cachedReleases;
+    if (!prefLoader && !prefVersion && includePrereleases) {
+      return repo.cachedReleases;
+    }
+    return repo.cachedReleases.filter((r) =>
+      releaseMatchesModFilters(
+        r,
+        prefLoader || null,
+        prefVersion || null,
+        includePrereleases,
+      ),
+    );
+  }, [isMc, repo.cachedReleases, prefLoader, prefVersion, includePrereleases]);
+
+  const filterKey = `${prefLoader}|${prefVersion}|${includePrereleases ? "1" : "0"}`;
+
+  async function handleQuickFilterChange(
+    nextLoader: string,
+    nextVersion: string,
+    nextIncludePrereleases: boolean,
+  ) {
+    setFilterUpdating(true);
+    try {
+      const updated = await api.setRepoModFilters(
+        repo.id,
+        nextLoader || null,
+        nextVersion || null,
+        nextIncludePrereleases,
+      );
+      onRepoUpdated(updated);
+      setSelectedReleaseId(null);
+    } catch {
+      // Keep previous filters on transient failure.
+    } finally {
+      setFilterUpdating(false);
+    }
+  }
+
+  function renderReleaseMetaPills(release: ReleaseInfo) {
+    const channelLower = release.channel?.toLowerCase();
+    const mcPill = formatGameVersionsPill(release.gameVersions);
+    const loaders = release.loaders ?? [];
+
+    return (
+      <>
+        {channelLower === "beta" && (
+          <span className="badge badge-beta">{t("detail.badgeBeta")}</span>
+        )}
+        {channelLower === "alpha" && (
+          <span className="badge badge-alpha">{t("detail.badgeAlpha")}</span>
+        )}
+        {!channelLower && release.prerelease && (
+          <span className="badge badge-prerelease">
+            {t("detail.badgePrerelease")}
+          </span>
+        )}
+        {release.draft && (
+          <span className="badge badge-prerelease">
+            {t("detail.badgeDraft")}
+          </span>
+        )}
+        {mcPill && (
+          <span className="mod-pill mod-pill-mc" title={mcPill.full}>
+            {mcPill.short}
+          </span>
+        )}
+        {loaders.map((loader) => (
+          <span key={loader} className="mod-pill mod-pill-loader">
+            {formatLoaderLabel(loader)}
+          </span>
+        ))}
+      </>
+    );
+  }
+
+  const defaultRelease = findDefaultRelease(visibleReleases);
   const activeRelease =
     (selectedReleaseId
       ? repo.cachedReleases.find((r) => r.id === selectedReleaseId)
@@ -322,7 +453,10 @@ export function RepoDetail({
         <div>
           <div className="detail-title-row">
             <h1>{repo.alias}</h1>
-            <span className="badge badge-provider" title={repo.baseUrl}>
+            <span
+              className={`badge badge-provider ${providerInfo.variant !== "default" ? `badge-provider-${providerInfo.variant}` : ""}`}
+              title={repo.baseUrl}
+            >
               {providerInfo.fullLabel}
             </span>
             {repo.hasUpdate && (
@@ -459,12 +593,19 @@ export function RepoDetail({
                 activeDownload.checksum?.status === "verified" && (
                   <span
                     className="sha-pill sha-verified"
-                    title={t("asset.shaVerifiedTitle", {
-                      hash: `${activeDownload.checksum.sha256.slice(0, 12)}…`,
-                    })}
+                    title={t(
+                      activeDownload.checksum.algorithm === "sha512"
+                        ? "asset.sha512VerifiedTitle"
+                        : "asset.shaVerifiedTitle",
+                      {
+                        hash: `${activeDownload.checksum.sha256.slice(0, 12)}…`,
+                      },
+                    )}
                   >
                     <ShieldCheck size={12} aria-hidden="true" />
-                    {t("asset.shaVerified")}
+                    {activeDownload.checksum.algorithm === "sha512"
+                      ? t("asset.sha512Verified")
+                      : t("asset.shaVerified")}
                   </span>
                 )}
               {isDownloadComplete &&
@@ -479,7 +620,7 @@ export function RepoDetail({
                   </span>
                 )}
             </div>
-            {!isDownloadComplete && (
+            {!isDownloadComplete ? (
               <button
                 type="button"
                 className="btn btn-danger btn-sm"
@@ -488,6 +629,22 @@ export function RepoDetail({
                 <X size={14} />
                 {t("common.cancel")}
               </button>
+            ) : (
+              activeDownload.savedFilePath
+                ?.toLowerCase()
+                .endsWith(".mrpack") &&
+              onOpenDownloadedFile && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm btn-external-only"
+                  onClick={() =>
+                    onOpenDownloadedFile(activeDownload.savedFilePath!)
+                  }
+                >
+                  <ExternalLink size={14} />
+                  {t("detail.openWithLauncher")}
+                </button>
+              )
             )}
           </div>
 
@@ -517,9 +674,53 @@ export function RepoDetail({
               {activeDownload.stage === "downloading"
                 ? `${formatMb(activeDownload.speedBytesPerSec)}/s`
                 : isVerifying
-                  ? t("detail.verifyingSha256")
+                  ? t("detail.verifyingChecksum")
                   : activeDownload.message ?? ""}
             </span>
+          </div>
+        </div>
+      )}
+
+      {completedModpack && onOpenDownloadedFile && (
+        <div className="modpack-ready-banner" role="status">
+          <div className="modpack-ready-info">
+            <CheckCircle2 size={16} aria-hidden="true" />
+            <div className="modpack-ready-text">
+              <strong>{t("detail.modpackReadyTitle")}</strong>
+              <span className="field-hint">
+                {t("detail.modpackReadyDesc", {
+                  asset: completedModpack.assetName,
+                })}
+              </span>
+            </div>
+          </div>
+          <div className="modpack-ready-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm btn-external-only"
+              onClick={() => onOpenDownloadedFile(completedModpack.filePath)}
+            >
+              <ExternalLink size={14} aria-hidden="true" />
+              {t("detail.openWithLauncher")}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm btn-external-only"
+              onClick={() => onOpenFolder(repo.id)}
+            >
+              <FolderOpen size={14} aria-hidden="true" />
+              {t("detail.openFolder")}
+            </button>
+            {onDismissModpackBanner && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-sm"
+                onClick={onDismissModpackBanner}
+                aria-label={t("asset.dismissAria")}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -555,14 +756,114 @@ export function RepoDetail({
         </button>
       </nav>
 
+      {/* Quick filter bar for Minecraft projects */}
+      {isMc &&
+        (activeTab === "release" || activeTab === "history") &&
+        repo.cachedReleases.length > 0 && (
+          <div
+            className="mc-filter-bar"
+            role="group"
+            aria-label={t("detail.modFilterBarAria")}
+          >
+            <div className="mc-filter-controls">
+              <SlidersHorizontal
+                size={13}
+                className="mc-filter-icon"
+                aria-hidden="true"
+              />
+              <select
+                className="mc-filter-select"
+                value={prefLoader}
+                disabled={filterUpdating}
+                aria-label={t("detail.modFilterLoaderAria")}
+                onChange={(e) =>
+                  void handleQuickFilterChange(
+                    e.target.value,
+                    prefVersion,
+                    includePrereleases,
+                  )
+                }
+              >
+                <option value="">{t("detail.modFilterAllLoaders")}</option>
+                {availableLoaders.map((loader) => (
+                  <option key={loader} value={loader}>
+                    {formatLoaderLabel(loader)}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="mc-filter-select"
+                value={prefVersion}
+                disabled={filterUpdating}
+                aria-label={t("detail.modFilterVersionAria")}
+                onChange={(e) =>
+                  void handleQuickFilterChange(
+                    prefLoader,
+                    e.target.value,
+                    includePrereleases,
+                  )
+                }
+              >
+                <option value="">{t("detail.modFilterAllVersions")}</option>
+                {availableGameVersions.map((ver) => (
+                  <option key={ver} value={ver}>
+                    MC {ver}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                className={`mc-filter-toggle ${includePrereleases ? "is-active" : ""}`}
+                disabled={filterUpdating}
+                aria-pressed={includePrereleases}
+                onClick={() =>
+                  void handleQuickFilterChange(
+                    prefLoader,
+                    prefVersion,
+                    !includePrereleases,
+                  )
+                }
+              >
+                {t("detail.modFilterIncludeBeta")}
+              </button>
+
+              {hasActiveModFilters && (
+                <button
+                  type="button"
+                  className="mc-filter-clear"
+                  disabled={filterUpdating}
+                  onClick={() => void handleQuickFilterChange("", "", false)}
+                >
+                  <X size={12} aria-hidden="true" />
+                  {t("detail.modFilterClear")}
+                </button>
+              )}
+            </div>
+
+            <span className="mc-filter-count mono">
+              {t("detail.modFilterCount", {
+                shown: visibleReleases.length,
+                total: repo.cachedReleases.length,
+              })}
+            </span>
+          </div>
+        )}
+
       {/* TAB 1: Current or selected release and downloads */}
       {activeTab === "release" && (
-        <div className="tab-panel">
+        <div
+          key={`release-${filterKey}`}
+          className={`tab-panel ${isMc ? "anim-filter-update" : ""}`}
+        >
           {!activeRelease ? (
             <div className="empty-state">
               <Package size={28} />
               <p>
-                {repo.lastCheckedAt ? (
+                {isMc && repo.cachedReleases.length > 0 ? (
+                  t("detail.modFilterNoMatches")
+                ) : repo.lastCheckedAt ? (
                   t("detail.noPublishedReleases")
                 ) : (
                   <>
@@ -572,6 +873,16 @@ export function RepoDetail({
                   </>
                 )}
               </p>
+              {isMc && hasActiveModFilters && repo.cachedReleases.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleQuickFilterChange("", "", false)}
+                >
+                  <X size={13} aria-hidden="true" />
+                  {t("detail.modFilterClear")}
+                </button>
+              )}
             </div>
           ) : (
             <article className="release-card release-card-featured">
@@ -606,16 +917,7 @@ export function RepoDetail({
                         {t("detail.badgeLatest")}
                       </span>
                     )}
-                    {activeRelease.prerelease && (
-                      <span className="badge badge-prerelease">
-                        {t("detail.badgePrerelease")}
-                      </span>
-                    )}
-                    {activeRelease.draft && (
-                      <span className="badge badge-prerelease">
-                        {t("detail.badgeDraft")}
-                      </span>
-                    )}
+                    {renderReleaseMetaPills(activeRelease)}
                     {activeIsInstalled && (
                       <span className="badge badge-installed">
                         {t("detail.badgeInstalled")}
@@ -672,6 +974,7 @@ export function RepoDetail({
                       <AssetRow
                         key={asset.id}
                         asset={asset}
+                        providerLabel={providerInfo.label}
                         isDownloading={isDownloading}
                         hasVirusTotalApiKey={hasVirusTotalApiKey}
                         scanState={
@@ -800,12 +1103,17 @@ export function RepoDetail({
 
       {/* TAB 3: Release history */}
       {activeTab === "history" && (
-        <div className="tab-panel">
-          {repo.cachedReleases.length === 0 ? (
+        <div
+          key={`history-${filterKey}`}
+          className={`tab-panel ${isMc ? "anim-filter-update" : ""}`}
+        >
+          {visibleReleases.length === 0 ? (
             <div className="empty-state">
               <History size={28} />
               <p>
-                {repo.lastCheckedAt ? (
+                {isMc && repo.cachedReleases.length > 0 ? (
+                  t("detail.modFilterNoMatches")
+                ) : repo.lastCheckedAt ? (
                   t("detail.historyEmptyChecked")
                 ) : (
                   <>
@@ -815,10 +1123,20 @@ export function RepoDetail({
                   </>
                 )}
               </p>
+              {isMc && hasActiveModFilters && repo.cachedReleases.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleQuickFilterChange("", "", false)}
+                >
+                  <X size={13} aria-hidden="true" />
+                  {t("detail.modFilterClear")}
+                </button>
+              )}
             </div>
           ) : (
             <div className="releases-list">
-              {repo.cachedReleases.map((release) => {
+              {visibleReleases.map((release) => {
                 const isInstalled =
                   repo.installedVersion !== null &&
                   normalizeVersion(repo.installedVersion) ===
@@ -844,16 +1162,7 @@ export function RepoDetail({
                               {t("detail.badgeLatest")}
                             </span>
                           )}
-                          {release.prerelease && (
-                            <span className="badge badge-prerelease">
-                              {t("detail.badgePrerelease")}
-                            </span>
-                          )}
-                          {release.draft && (
-                            <span className="badge badge-prerelease">
-                              {t("detail.badgeDraft")}
-                            </span>
-                          )}
+                          {renderReleaseMetaPills(release)}
                           {isInstalled && (
                             <span className="badge badge-installed">
                               {t("detail.badgeInstalled")}

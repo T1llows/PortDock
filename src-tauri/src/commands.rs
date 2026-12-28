@@ -8,14 +8,17 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
+use crate::archive::sanitize_path_segment;
 use crate::downloader::{
-    dir_has_contents, download_and_install, finalize_install, resolve_base_install_dir,
-    resolve_default_install_dir, resolve_repo_install_dir, DownloadOutcome, DownloadRequest,
-    DownloadResult, InstallStrategy, PendingChecksumInstall,
+    dir_has_contents, download_and_install, finalize_install, is_no_extract_minecraft_download,
+    resolve_base_install_dir, resolve_default_install_dir, resolve_default_minecraft_modpacks_dir,
+    resolve_default_minecraft_mods_dir, resolve_effective_project_type, resolve_repo_install_dir,
+    resolve_repo_install_dir_for_asset, DownloadOutcome, DownloadRequest, DownloadResult,
+    InstallStrategy, PendingChecksumInstall,
 };
 use crate::providers::{
-    parse_repo_input, FetchReadmeResult, FetchReleasesResult, ProviderRegistry, ReadmeInfo,
-    ReleaseInfo,
+    infer_project_type_from_coords, parse_repo_input, FetchReadmeResult, FetchReleasesResult,
+    ProviderKind, ProviderRegistry, ReadmeInfo, ReleaseInfo,
 };
 use crate::storage::{
     clamp_check_interval, compute_has_update, effective_language, normalize_language, AppSettings,
@@ -69,12 +72,90 @@ pub struct ExistingInstallInfo {
     pub current_version: Option<String>,
 }
 
-fn find_latest_version(releases: &[ReleaseInfo]) -> Option<String> {
-    releases
+fn normalize_filter_value(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
+fn release_matches_mod_filters(
+    release: &ReleaseInfo,
+    preferred_loader: Option<&str>,
+    preferred_game_version: Option<&str>,
+    include_prereleases: bool,
+) -> bool {
+    if release.draft {
+        return false;
+    }
+
+    if let Some(loader) = preferred_loader {
+        let matches_loader = release
+            .loaders
+            .iter()
+            .any(|l| l.eq_ignore_ascii_case(loader));
+        if !matches_loader {
+            return false;
+        }
+    }
+
+    if let Some(game_ver) = preferred_game_version {
+        let matches_game_ver = release
+            .game_versions
+            .iter()
+            .any(|v| v.eq_ignore_ascii_case(game_ver));
+        if !matches_game_ver {
+            return false;
+        }
+    }
+
+    if !include_prereleases {
+        let is_channel_prerelease = release
+            .channel
+            .as_deref()
+            .is_some_and(|ch| !ch.eq_ignore_ascii_case("release"));
+        if release.prerelease || is_channel_prerelease {
+            return false;
+        }
+    }
+
+    true
+}
+
+pub(crate) fn find_latest_compatible_version(
+    releases: &[ReleaseInfo],
+    preferred_loader: Option<&str>,
+    preferred_game_version: Option<&str>,
+    include_prereleases: bool,
+) -> Option<String> {
+    let loader = normalize_filter_value(preferred_loader);
+    let game_ver = normalize_filter_value(preferred_game_version);
+    let has_mod_filters = loader.is_some() || game_ver.is_some();
+
+    if let Some(found) = releases.iter().find(|r| {
+        release_matches_mod_filters(
+            r,
+            loader.as_deref(),
+            game_ver.as_deref(),
+            include_prereleases,
+        )
+    }) {
+        return Some(found.tag_name.clone());
+    }
+
+    // Legacy fallback for GitHub/GitLab/Gitea repos with no mod metadata and no active filters:
+    // if only prereleases exist, keep reporting the newest non-draft release.
+    let has_any_mod_metadata = releases
         .iter()
-        .find(|r| !r.draft && !r.prerelease)
-        .or_else(|| releases.iter().find(|r| !r.draft))
-        .map(|r| r.tag_name.clone())
+        .any(|r| !r.loaders.is_empty() || !r.game_versions.is_empty() || r.channel.is_some());
+    if !has_mod_filters && !has_any_mod_metadata {
+        return releases
+            .iter()
+            .find(|r| !r.draft)
+            .map(|r| r.tag_name.clone());
+    }
+
+    None
 }
 
 #[tauri::command]
@@ -127,6 +208,7 @@ pub fn add_repository(
         ));
     }
 
+    let initial_project_type = infer_project_type_from_coords(&parsed.provider, &parsed.owner);
     let tracked = TrackedRepo {
         id: Uuid::new_v4().to_string(),
         alias: display_alias,
@@ -147,6 +229,11 @@ pub fn add_repository(
         install_path: None,
         custom_install_dir: None,
         executable_path: None,
+        preferred_loader: None,
+        preferred_game_version: None,
+        include_prereleases: false,
+        installed_file_name: None,
+        project_type: initial_project_type,
     };
 
     store.repositories.push(tracked.clone());
@@ -224,6 +311,7 @@ pub fn update_repository(
         target.readme_etag = None;
         target.readme_missing = false;
         target.readme_fetched_at = None;
+        target.project_type = infer_project_type_from_coords(&target.provider, &target.owner);
     }
 
     let updated = target.clone();
@@ -308,8 +396,18 @@ pub(crate) async fn check_single_repo(
         .ok_or_else(|| "Repositorio no encontrado".to_string())?;
 
     let not_modified = match result {
-        FetchReleasesResult::Modified { releases, etag } => {
-            target.latest_version = find_latest_version(&releases);
+        FetchReleasesResult::Modified {
+            releases,
+            etag,
+            project_type,
+        } => {
+            target.project_type = project_type.or_else(|| target.project_type.clone());
+            target.latest_version = find_latest_compatible_version(
+                &releases,
+                target.preferred_loader.as_deref(),
+                target.preferred_game_version.as_deref(),
+                target.include_prereleases,
+            );
             target.has_update = compute_has_update(
                 target.installed_version.as_deref(),
                 target.latest_version.as_deref(),
@@ -390,6 +488,46 @@ pub fn set_installed_version(
     target.installed_version = version
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
+    target.has_update = compute_has_update(
+        target.installed_version.as_deref(),
+        target.latest_version.as_deref(),
+    );
+
+    let updated = target.clone();
+    state.storage.save(&store)?;
+
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_repo_mod_filters(
+    state: State<'_, AppState>,
+    id: String,
+    preferred_loader: Option<String>,
+    preferred_game_version: Option<String>,
+    include_prereleases: bool,
+) -> Result<TrackedRepo, String> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+    let target = store
+        .repositories
+        .iter_mut()
+        .find(|r| r.id == id)
+        .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+
+    target.preferred_loader = normalize_filter_value(preferred_loader.as_deref());
+    target.preferred_game_version = normalize_filter_value(preferred_game_version.as_deref());
+    target.include_prereleases = include_prereleases;
+
+    target.latest_version = find_latest_compatible_version(
+        &target.cached_releases,
+        target.preferred_loader.as_deref(),
+        target.preferred_game_version.as_deref(),
+        target.include_prereleases,
+    );
     target.has_update = compute_has_update(
         target.installed_version.as_deref(),
         target.latest_version.as_deref(),
@@ -623,6 +761,14 @@ pub fn save_settings(
             .base_install_dir
             .map(|d| d.trim().to_string())
             .filter(|d| !d.is_empty()),
+        minecraft_mods_dir: settings
+            .minecraft_mods_dir
+            .map(|d| d.trim().to_string())
+            .filter(|d| !d.is_empty()),
+        minecraft_modpacks_dir: settings
+            .minecraft_modpacks_dir
+            .map(|d| d.trim().to_string())
+            .filter(|d| !d.is_empty()),
         auto_extract_zip: settings.auto_extract_zip,
         delete_zip_after_extract: settings.delete_zip_after_extract,
         verify_sha256: settings.verify_sha256,
@@ -771,11 +917,63 @@ pub fn get_default_install_dir(app: AppHandle) -> Result<String, String> {
         .to_string())
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultMinecraftDirs {
+    pub mods_dir: String,
+    pub modpacks_dir: String,
+}
+
+#[tauri::command]
+pub fn get_default_minecraft_dirs(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DefaultMinecraftDirs, String> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    let mods_dir = resolve_default_minecraft_mods_dir(&app)
+        .to_string_lossy()
+        .to_string();
+    let modpacks_dir = resolve_default_minecraft_modpacks_dir(&app, &store.settings)
+        .to_string_lossy()
+        .to_string();
+    Ok(DefaultMinecraftDirs {
+        mods_dir,
+        modpacks_dir,
+    })
+}
+
+#[tauri::command]
+pub fn resolve_repo_download_dir(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: String,
+    asset_name: Option<String>,
+) -> Result<String, String> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    let target = store
+        .repositories
+        .iter()
+        .find(|r| r.id == repo_id)
+        .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+    Ok(
+        resolve_repo_install_dir_for_asset(&app, &store.settings, target, asset_name.as_deref())
+            .to_string_lossy()
+            .to_string(),
+    )
+}
+
 #[tauri::command]
 pub fn check_existing_installation(
     app: AppHandle,
     state: State<'_, AppState>,
     repo_id: String,
+    asset_name: Option<String>,
 ) -> Result<ExistingInstallInfo, String> {
     let store = state
         .store
@@ -788,8 +986,25 @@ pub fn check_existing_installation(
         .find(|r| r.id == repo_id)
         .ok_or_else(|| "Repositorio no encontrado".to_string())?;
 
-    let install_dir = resolve_repo_install_dir(&app, &store.settings, target);
-    let exists = dir_has_contents(&install_dir);
+    let install_dir =
+        resolve_repo_install_dir_for_asset(&app, &store.settings, target, asset_name.as_deref());
+    let is_mod_provider = matches!(
+        target.provider,
+        ProviderKind::Modrinth | ProviderKind::Hangar | ProviderKind::CurseForge
+    );
+    let preserve_siblings = asset_name.as_deref().is_some_and(|name| {
+        let effective = resolve_effective_project_type(target, Some(name));
+        is_no_extract_minecraft_download(name, effective.as_deref())
+    });
+    let exists = if is_mod_provider || preserve_siblings || target.installed_file_name.is_some() {
+        target
+            .installed_file_name
+            .as_deref()
+            .map(sanitize_path_segment)
+            .is_some_and(|name| install_dir.join(name).is_file())
+    } else {
+        dir_has_contents(&install_dir)
+    };
 
     Ok(ExistingInstallInfo {
         exists,
@@ -824,8 +1039,16 @@ pub async fn download_and_install_asset(
             .ok_or_else(|| "Repositorio no encontrado".to_string())?;
 
         let base_install_dir = resolve_base_install_dir(&app, &store.settings);
-        let target_install_dir = resolve_repo_install_dir(&app, &store.settings, target);
+        let target_install_dir = resolve_repo_install_dir_for_asset(
+            &app,
+            &store.settings,
+            target,
+            Some(&asset_name),
+        );
         let target_install_dir_str = target_install_dir.to_string_lossy().to_string();
+        let effective_project_type = resolve_effective_project_type(target, Some(&asset_name));
+        let no_extract_mc =
+            is_no_extract_minecraft_download(&asset_name, effective_project_type.as_deref());
 
         let matched_release = target
             .cached_releases
@@ -834,10 +1057,19 @@ pub async fn download_and_install_asset(
         let release_assets = matched_release
             .map(|r| r.assets.clone())
             .unwrap_or_default();
-        let asset_digest = release_assets
+        let matched_asset = release_assets
             .iter()
-            .find(|a| a.download_url == download_url || a.name == asset_name)
-            .and_then(|a| a.digest.clone());
+            .find(|a| a.download_url == download_url || a.name == asset_name);
+
+        if matched_asset.is_some_and(|a| a.external_only) {
+            return Err(
+                "Este archivo solo puede descargarse desde la página externa del proveedor."
+                    .to_string(),
+            );
+        }
+
+        let asset_digest = matched_asset.and_then(|a| a.digest.clone());
+        let previous_installed_file = target.installed_file_name.clone();
 
         let request = DownloadRequest {
             download_id: download_id.clone(),
@@ -845,7 +1077,7 @@ pub async fn download_and_install_asset(
             repo_name: target.repo.clone(),
             current_version: target.installed_version.clone(),
             release_tag: release_tag.clone(),
-            asset_name,
+            asset_name: asset_name.clone(),
             download_url,
             asset_size,
             strategy,
@@ -861,6 +1093,9 @@ pub async fn download_and_install_asset(
             auth_token: store
                 .settings
                 .resolve_token_for(&target.provider, &target.base_url),
+            previous_installed_file,
+            preserve_sibling_files: no_extract_mc,
+            skip_extract: no_extract_mc,
         };
 
         (request, target.clone(), target_install_dir_str)
@@ -881,7 +1116,7 @@ pub async fn download_and_install_asset(
         active.remove(&download_id);
     }
 
-    let (install_path, backup_path, extracted, checksum) = match result? {
+    let (install_path, backup_path, extracted, checksum, saved_file_path) = match result? {
         DownloadOutcome::MismatchPaused { pending } => {
             let pending = *pending;
             let checksum = pending.checksum.clone();
@@ -898,6 +1133,7 @@ pub async fn download_and_install_asset(
                 extracted: false,
                 checksum,
                 pending_download_id: Some(download_id),
+                saved_file_path: None,
             });
         }
         DownloadOutcome::Completed {
@@ -905,7 +1141,8 @@ pub async fn download_and_install_asset(
             backup_path,
             extracted,
             checksum,
-        } => (install_path, backup_path, extracted, checksum),
+            saved_file_path,
+        } => (install_path, backup_path, extracted, checksum, saved_file_path),
     };
 
     let updated_repo = {
@@ -926,6 +1163,7 @@ pub async fn download_and_install_asset(
             target.latest_version.as_deref(),
         );
         target.install_path = Some(install_path.clone());
+        target.installed_file_name = (!extracted).then(|| sanitize_path_segment(&asset_name));
 
         let updated = target.clone();
         state.storage.save(&store)?;
@@ -939,6 +1177,7 @@ pub async fn download_and_install_asset(
         extracted,
         checksum,
         pending_download_id: None,
+        saved_file_path,
     })
 }
 
@@ -960,6 +1199,7 @@ pub async fn confirm_pending_download(
 
     let repo_id = pending.repo_id.clone();
     let release_tag = pending.release_tag.clone();
+    let asset_name = pending.asset_name.clone();
     let checksum = pending.checksum.clone();
 
     let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -977,7 +1217,7 @@ pub async fn confirm_pending_download(
         active.remove(&download_id);
     }
 
-    let (install_path, backup_path, extracted) = result?;
+    let (install_path, backup_path, extracted, saved_file_path) = result?;
 
     let updated_repo = {
         let mut store = state
@@ -997,6 +1237,7 @@ pub async fn confirm_pending_download(
             target.latest_version.as_deref(),
         );
         target.install_path = Some(install_path.clone());
+        target.installed_file_name = (!extracted).then(|| sanitize_path_segment(&asset_name));
 
         let updated = target.clone();
         state.storage.save(&store)?;
@@ -1010,6 +1251,7 @@ pub async fn confirm_pending_download(
         extracted,
         checksum,
         pending_download_id: None,
+        saved_file_path,
     })
 }
 
@@ -1094,6 +1336,23 @@ pub fn clear_virustotal_cache(state: State<'_, AppState>) -> Result<usize, Strin
         .lock()
         .map_err(|_| "Estado interno bloqueado".to_string())?;
     cache.clear()
+}
+
+#[tauri::command]
+pub fn open_downloaded_file(path: String) -> Result<(), String> {
+    let file_path = PathBuf::from(path.trim());
+    if !file_path.is_file() {
+        return Err("El archivo descargado no existe.".to_string());
+    }
+    let ext = file_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase());
+    if !matches!(ext.as_deref(), Some("mrpack" | "zip" | "jar")) {
+        return Err("Solo se permiten paquetes .mrpack, .zip o .jar.".to_string());
+    }
+
+    open_path_in_os_explorer(&file_path)
 }
 
 #[tauri::command]
@@ -1342,4 +1601,89 @@ pub async fn pick_executable_file(initial_dir: Option<String>) -> Result<Option<
     })
     .await
     .map_err(|e| format!("Error al abrir selector de ejecutable: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mock_release(
+        tag: &str,
+        prerelease: bool,
+        channel: Option<&str>,
+        loaders: &[&str],
+        game_versions: &[&str],
+    ) -> ReleaseInfo {
+        ReleaseInfo {
+            id: tag.to_string(),
+            tag_name: tag.to_string(),
+            name: tag.to_string(),
+            body: None,
+            html_url: "https://example.com".to_string(),
+            published_at: None,
+            prerelease,
+            draft: false,
+            assets: Vec::new(),
+            game_versions: game_versions.iter().map(|s| s.to_string()).collect(),
+            loaders: loaders.iter().map(|s| s.to_string()).collect(),
+            channel: channel.map(|s| s.to_string()),
+        }
+    }
+
+    #[test]
+    fn filters_releases_by_loader_game_version_and_channel() {
+        let releases = vec![
+            mock_release("0.7.0-beta.1", true, Some("beta"), &["fabric"], &["1.21.4"]),
+            mock_release(
+                "0.6.5-neoforge",
+                false,
+                Some("release"),
+                &["neoforge"],
+                &["1.21.4"],
+            ),
+            mock_release(
+                "0.6.0-fabric-1.21.1",
+                false,
+                Some("release"),
+                &["fabric"],
+                &["1.21.1"],
+            ),
+            mock_release(
+                "0.5.9-fabric-1.21.4",
+                false,
+                Some("release"),
+                &["fabric"],
+                &["1.21.4"],
+            ),
+        ];
+
+        assert_eq!(
+            find_latest_compatible_version(&releases, Some("fabric"), Some("1.21.4"), false)
+                .as_deref(),
+            Some("0.5.9-fabric-1.21.4")
+        );
+        assert_eq!(
+            find_latest_compatible_version(&releases, Some("fabric"), Some("1.21.4"), true)
+                .as_deref(),
+            Some("0.7.0-beta.1")
+        );
+        assert_eq!(
+            find_latest_compatible_version(&releases, Some("neoforge"), Some("1.21.4"), false)
+                .as_deref(),
+            Some("0.6.5-neoforge")
+        );
+        assert_eq!(
+            find_latest_compatible_version(&releases, Some("quilt"), Some("1.21.4"), true),
+            None
+        );
+    }
+
+    #[test]
+    fn legacy_releases_fall_back_to_prerelease_when_no_filters_or_mod_metadata() {
+        let releases = vec![mock_release("v0.1.0-alpha", true, None, &[], &[])];
+        assert_eq!(
+            find_latest_compatible_version(&releases, None, None, false).as_deref(),
+            Some("v0.1.0-alpha")
+        );
+    }
 }

@@ -476,7 +476,91 @@ npm run tauri build
   - Nota breve aclarando que los tokens solo se guardan localmente y sirven para evitar rate-limits o acceder a repos privados.
   - Claves completas en `es.ts` y `en.ts` respetando `TranslationSchema` y estilos responsivos en `app.css` usando únicamente `var(--token)` (sin colores hex literales).
 
-## 18. Estado de mejoras completadas
+## 18. Proveedores de mods/plugins de Minecraft (Modrinth, Hangar y CurseForge)
+
+- **Nuevos `ReleaseProvider` (`src-tauri/src/providers/`):**
+  - **`ModrinthProvider` (`modrinth.rs`):** API pública v2 (`https://api.modrinth.com/v2/`) sin API key. Envía siempre `User-Agent: PortDock/0.3.0 (desktop-release-tracker)`. Acepta URLs de `modrinth.com/mod|plugin|shader|shaders|modpack|resourcepack|datapack|project/{slug}` o slug/ID directo. Obtiene la descripción Markdown (`GET /project/{slug}` con fallback a `description`) y versiones (`GET /project/{slug}/version`) con `channel`, `game_versions`, `loaders`, archivos primarios ordenados primero y hashes `sha512`/`sha1`.
+  - **`HangarProvider` (`hangar.rs`):** API pública v1 de PaperMC (`https://hangar.papermc.io/api/v1/`) sin API key. Acepta URLs de `hangar.papermc.io/{author}/{slug}` o `author/slug`. Mapea versiones, changelogs, canales (`release`/`beta`/`alpha`), plataformas (`paper`, `velocity`, `waterfall`), versiones de MC y enlaces directos o `external_url` (`external_only: true`).
+  - **`CurseForgeProvider` (`curseforge.rs` — BYOK opcional):** API v1 (`https://api.curseforge.com/v1/`). Usa la clave opcional `providerTokens.curseforge` enviada en header `x-api-key` (nunca se filtra a hosts externos; redactada en `Debug`). Si falta la clave, retorna el error tipado `ProviderError::MissingCurseForgeKey`. Acepta URLs de `curseforge.com/minecraft/{class}/{slug}`, `/projects/{id}` o Project ID numérico. Respeta el bloqueo de descargas de terceros: si `downloadUrl` es `null`, marca el asset como `externalOnly: true` apuntando a la página del archivo en CurseForge.
+- **Metadatos de mods y filtros de compatibilidad (`providers/mod.rs`, `storage.rs`, `commands.rs`, `lib.rs`):**
+  - Campos retrocompatibles (`#[serde(default)]`) en `ReleaseInfo` (`gameVersions`, `loaders`, `channel`) y `AssetInfo` (`externalOnly`).
+  - Campos retrocompatibles en `TrackedRepo`: `preferredLoader`, `preferredGameVersion`, `includePrereleases` e `installedFileName`.
+  - Nuevo comando Tauri `set_repo_mod_filters` (registrado en `lib.rs`) y función `find_latest_compatible_version` reutilizada en `check_single_repo` (incluyendo el chequeo en segundo plano / System Tray) para que solo se avisen actualizaciones compatibles con el loader, versión de Minecraft y canal elegidos (manteniendo el fallback heredado para repositorios de GitHub/GitLab/Gitea sin metadatos de mods).
+  - `download_and_install_asset` rechaza descargas directas cuando un asset está marcado como `externalOnly`.
+- **Manejo seguro de `.jar` / `.mrpack` y verificación `SHA-512` (`archive.rs`, `checksum.rs`, `downloader.rs`):**
+  - `is_mod_package_asset` y `is_extractable_zip_asset` garantizan que los `.jar` y `.mrpack` **nunca** se descompriman automáticamente.
+  - Para paquetes de mods, `backup`/`replace` opera únicamente sobre el archivo anterior de ese mismo mod (`installedFileName` / `move_file_to_backup`), preservando otros mods dentro de una carpeta `mods/` compartida.
+  - `checksum.rs` y `downloader.rs` ahora calculan `SHA-256` y `SHA-512` en streaming en una sola pasada y validan digests `sha512:` (Modrinth) además de `sha256:` (GitHub/Hangar) y archivos de checksum.
+- **Verificación:**
+  - `cargo fmt --manifest-path src-tauri/Cargo.toml`: ✅ OK
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets`: ✅ OK
+  - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: ✅ OK
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **70 passed, 0 failed** (incluye tests de `modrinth`, `hangar`, `curseforge`, `parse_repo_input`, `storage`, `checksum` SHA-512, `archive::move_file_to_backup`, `downloader` y `find_latest_compatible_version`).
+  - **Sin `git push`.**
+
+### Integración Frontend — Modrinth, Hangar y CurseForge
+
+- **Tipos, API y utilidades (`src/types/index.ts`, `src/api/tauri.ts`, `src/utils/providers.ts`, `src/i18n/errors.ts`):**
+  - `ProviderKind` ampliado con `"modrinth" | "hangar" | "curseforge"`; `AssetInfo.externalOnly`; `ReleaseInfo` (`gameVersions`, `loaders`, `channel`); `TrackedRepo` (`preferredLoader`, `preferredGameVersion`, `includePrereleases`, `installedFileName`); `ProviderTokens.curseforge`; `ChecksumAlgorithm` (`"sha256" | "sha512"`) en `ChecksumVerification`.
+  - Nuevo método `api.setRepoModFilters` conectado al comando Tauri `set_repo_mod_filters`.
+  - `parsePastedRepoUrl` detecta automáticamente URLs de `modrinth.com`, `hangar.papermc.io` y `curseforge.com` (además de GitHub/GitLab/Codeberg/hosts personalizados).
+  - Helpers `isMinecraftProvider`, `MC_LOADER_OPTIONS`, `MC_COMMON_VERSIONS`, `formatLoaderLabel`, `formatGameVersionsPill` y `releaseMatchesModFilters` (alineado con la lógica Rust).
+  - Mapeo de `MissingCurseForgeKey` en `localizeBackendError`.
+- **Modal "Agregar / Editar proyecto" (`src/components/AddRepoModal.tsx`, `src/App.tsx`):**
+  - Selector de proveedor ampliado con **Modrinth**, **Hangar · PaperMC** y **CurseForge**.
+  - Sección colapsable **Filtros de compatibilidad (opcionales)** visible solo para proveedores de Minecraft: selector de loader/plataforma, input con sugerencias (`<datalist>`) de versión de Minecraft y selector de canal (`Release` o incluir `Beta / Alpha`).
+  - `App.tsx` aplica `api.setRepoModFilters` al crear/editar proyectos de Minecraft, inicializa `providerTokens.curseforge` y pasa `algorithm` a `ChecksumMismatchModal`.
+- **Sidebar, Cabecera, Releases y Assets (`src/components/Sidebar.tsx`, `RepoDetail.tsx`, `AssetRow.tsx`, `ChecksumMismatchModal.tsx`):**
+  - Badges de proveedor discretos estilo Carbon: Modrinth (verde sutil), CurseForge (ámbar sutil) y Hangar (azul sutil).
+  - Barra compacta de filtros rápidos (`.mc-filter-bar`) sobre las pestañas de *Release* e *Historial* en proyectos de Minecraft, con contador, toggle de `Beta / Alpha`, botón de limpiar y transición suave `.anim-filter-update`.
+  - Pills compactas en cada release: loader (`Fabric`, `NeoForge`, `Paper`, etc.), versión/rango de Minecraft (`MC 1.21.4` / `MC 1.20.1 – 1.21.4`) y canal (`Beta` / `Alpha`).
+  - Assets con `externalOnly: true` (CurseForge) ocultan el escaneo de VirusTotal y muestran el botón **"Abrir en CurseForge"** con icono externo y tooltip explicativo.
+  - Estado de integridad con soporte `"SHA-512 verificado"` / `"SHA-512 verified"` (y etiqueta `SHA-512` en `ChecksumMismatchModal` cuando corresponde).
+- **Ajustes → Seguridad (`src/components/SettingsView.tsx`):**
+  - Añadido el campo opcional **CurseForge API Key** dentro de la tarjeta **"Tokens de acceso (opcionales)"** (password con mostrar/ocultar, Guardar/Limpiar y nota breve aclarando que Modrinth y Hangar funcionan sin clave).
+- **Estilos, animaciones e i18n (`src/styles/theme.css`, `app.css`, `animations.css`, `src/i18n/types.ts`, `es.ts`, `en.ts`):**
+  - Nuevos tokens sobrios exclusivamente en `theme.css` (`--provider-modrinth`, `--provider-curseforge`, `--provider-hangar`, `--pill-mod-*`, `--badge-beta-*`, `--badge-alpha-*`).
+  - Reglas responsivas con `flex-wrap: wrap`, `min-width: 0` y `white-space: nowrap` en badges, pills y barra de filtros; `0` colores hex literales en `app.css` y `animations.css`.
+  - Transiciones fluidas (`anim-filter-update`, `mod-filters-body`) respetando `.app-paused` y `prefers-reduced-motion`.
+  - Todas las claves nuevas traducidas en `es.ts` y `en.ts` cumpliendo `TranslationSchema`.
+- **Verificación Frontend + Backend:**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.89s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - `cargo check --manifest-path src-tauri/Cargo.toml` (MSVC VS 18 BuildTools): ✅ OK (`13.77s`)
+  - **Sin `git push`.**
+
+### Enrutamiento inteligente de carpetas de destino para Minecraft
+
+- **Backend en Rust (`src-tauri/src/storage.rs`, `providers/*.rs`, `downloader.rs`, `commands.rs`, `lib.rs`):**
+  - Nuevos ajustes retrocompatibles (`#[serde(default)]`) en `AppSettings`: `minecraft_mods_dir: Option<String>` (default Windows `%APPDATA%\.minecraft\mods`) y `minecraft_modpacks_dir: Option<String>` (default `<carpeta_base_PortDock>\Modpacks`).
+  - Nuevo campo `project_type: Option<String>` en `TrackedRepo` y `FetchReleasesResult::Modified`, poblado por `ModrinthProvider` (`project_type` con fallback a `GET /project/{slug}`), `CurseForgeProvider` (`classId` mapeado con `map_curseforge_class_id`) y `HangarProvider` (`"plugin"`).
+  - Resolución automática en `resolve_repo_install_dir_for_asset`:
+    1. Si existe `custom_install_dir`, siempre tiene prioridad.
+    2. `mod` (o `.jar` de Modrinth/CurseForge) → `minecraft_mods_dir` (`%APPDATA%\.minecraft\mods`).
+    3. `resourcepack` → carpeta hermana `resourcepacks` derivada del padre de `minecraft_mods_dir`.
+    4. `shader` → carpeta hermana `shaderpacks` derivada del padre de `minecraft_mods_dir`.
+    5. `modpack` (o `.mrpack`) → `minecraft_modpacks_dir` (`<base>/Modpacks`).
+    6. `plugin` (Hangar) y apps normales → `<base>/<repo>/`.
+  - Protección total contra extracción y borrado de archivos hermanos: `is_no_extract_minecraft_download` fuerza `preserve_sibling_files: true` y `skip_extract: true` para `.jar`, `.mrpack`, resource packs, shaders y modpacks.
+  - `DownloadResult` y `DownloadProgressEvent` incluyen `saved_file_path` cuando no se extrae.
+  - Nuevos comandos Tauri registrados en `lib.rs`: `get_default_minecraft_dirs`, `resolve_repo_download_dir` y `open_downloaded_file` (valida extensión permitida `.mrpack`/`.zip`/`.jar` antes de abrir con la app predeterminada del SO).
+- **Frontend — Ajustes, modales, acción de modpack e i18n (`src/components/SettingsView.tsx`, `DownloadSetupModal.tsx`, `AddRepoModal.tsx`, `RepoDetail.tsx`, `App.tsx`, `src/styles/app.css`, `src/i18n/*`):**
+  - Subsección **Minecraft** dentro de *Ajustes → General → Descargas e instalación* con selectores `Examinar...` / `Guardar` / `Restablecer` para **Carpeta de mods de Minecraft** y **Carpeta de modpacks**, más nota explicativa sobre `.mrpack`.
+  - `DownloadSetupModal` muestra claramente la carpeta destino resuelta para proyectos de Minecraft y permite sobrescribir `customInstallDir` para ese proyecto específico (ej. instancia aparte de Prism Launcher).
+  - `AddRepoModal` (al editar proyectos de Minecraft) incluye el campo opcional **Carpeta destino personalizada** con `Examinar...` y `Restablecer`.
+  - Al finalizar la descarga de un modpack (`.mrpack`), se muestra un banner inline (`.modpack-ready-banner`) y botón en la tarjeta de descarga con **"Abrir con launcher"** (`open_downloaded_file`) y **"Abrir carpeta"**.
+  - Todas las claves nuevas añadidas en `src/i18n/types.ts`, `es.ts` y `en.ts`.
+- **Verificación:**
+  - `cargo check --manifest-path src-tauri/Cargo.toml` (VS 18 BuildTools): ✅ OK (`5.09s`)
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **73 passed, 0 failed** (incluye tests de `resolve_minecraft_sibling_dir`, `is_no_extract_minecraft_download` y `map_curseforge_class_id`)
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.20s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - **Sin `git push`.**
+
+## 19. Estado de mejoras completadas
 
 - [x] Verificación opcional de integridad SHA-256 en descargas (Sección 16).
 - [x] Tokens opcionales por proveedor y por host personalizado (Sección 17).
+- [x] Proveedores Modrinth, Hangar (PaperMC) y CurseForge (BYOK opcional), filtros de compatibilidad, manejo seguro de `.jar`/`.mrpack` y verificación `SHA-512` (Sección 18).
+- [x] Integración frontend completa para Modrinth, Hangar y CurseForge con diseño Carbon, filtros rápidos, `external_only`, `SHA-512`, BYOK CurseForge e i18n ES/EN (Sección 18).
+- [x] Enrutamiento inteligente de carpetas para Minecraft (mods, resource packs, shaders, modpacks `.mrpack`) configurable en Ajustes y acción "Abrir con launcher" (Sección 18).

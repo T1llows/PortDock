@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, ShieldAlert, Trash2, X } from "lucide-react";
 import { useExitTransition } from "../hooks/useExitTransition";
 import { useI18n } from "../i18n";
+import type { ChecksumAlgorithm } from "../types";
 
 interface ChecksumMismatchModalProps {
   repoAlias: string;
@@ -9,6 +10,7 @@ interface ChecksumMismatchModalProps {
   releaseTag: string;
   expected: string;
   actual: string;
+  algorithm?: ChecksumAlgorithm | null;
   onDiscard: () => Promise<void>;
   onContinue: () => Promise<void>;
 }
@@ -19,10 +21,12 @@ export function ChecksumMismatchModal({
   releaseTag,
   expected,
   actual,
+  algorithm = null,
   onDiscard,
   onContinue,
 }: ChecksumMismatchModalProps) {
   const { t } = useI18n();
+  const algoLabel = algorithm === "sha512" ? "SHA-512" : "SHA-256";
   const [busyAction, setBusyAction] = useState<"discard" | "continue" | null>(
     null,
   );
@@ -94,14 +98,18 @@ export function ChecksumMismatchModal({
         <div className="checksum-compare-grid">
           <div className="checksum-hash-box is-expected">
             <span className="checksum-hash-label">
-              {t("checksum.mismatchExpectedLabel")}
+              {algorithm === "sha512"
+                ? t("checksum.mismatchExpectedLabel").replace("SHA-256", algoLabel)
+                : t("checksum.mismatchExpectedLabel")}
             </span>
             <code className="mono">{expected}</code>
           </div>
 
           <div className="checksum-hash-box is-actual">
             <span className="checksum-hash-label">
-              {t("checksum.mismatchActualLabel")}
+              {algorithm === "sha512"
+                ? t("checksum.mismatchActualLabel").replace("SHA-256", algoLabel)
+                : t("checksum.mismatchActualLabel")}
             </span>
             <code className="mono">{actual}</code>
           </div>
