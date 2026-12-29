@@ -10,6 +10,7 @@ import type {
   DownloadResult,
   ExistingInstallInfo,
   InstallStrategy,
+  OnlineSearchResponse,
   ReadmeResponse,
   TrackedRepo,
   UpdateFoundEvent,
@@ -79,6 +80,20 @@ export const api = {
 
   openExternalUrl(url: string): Promise<void> {
     return invoke<void>("open_external_url", { url });
+  },
+
+  searchOnlineProjects(params: {
+    query: string;
+    providers: string[];
+    mcProjectType?: string | null;
+    limitPerProvider?: number;
+  }): Promise<OnlineSearchResponse> {
+    return invoke<OnlineSearchResponse>("search_online_projects", {
+      query: params.query,
+      providers: params.providers,
+      mcProjectType: params.mcProjectType ?? null,
+      limitPerProvider: params.limitPerProvider ?? null,
+    });
   },
 
   scanAssetVirusTotal(

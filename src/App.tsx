@@ -14,6 +14,7 @@ import {
   type DownloadSetupPrefs,
 } from "./components/DownloadSetupModal";
 import { InstallConflictModal } from "./components/InstallConflictModal";
+import { ExploreView } from "./components/ExploreView";
 import { RepoDetail } from "./components/RepoDetail";
 import { SelectExecutableModal } from "./components/SelectExecutableModal";
 import { SettingsView, type SettingsCategory } from "./components/SettingsView";
@@ -29,6 +30,7 @@ import type {
   DefaultMinecraftDirs,
   DownloadProgressEvent,
   InstallStrategy,
+  OnlineSearchResult,
   TrackedRepo,
 } from "./types";
 
@@ -80,6 +82,7 @@ export function App() {
   const [repositories, setRepositories] = useState<TrackedRepo[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [showExplore, setShowExplore] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialCategory, setSettingsInitialCategory] =
     useState<SettingsCategory>("general");
@@ -330,10 +333,55 @@ export function App() {
 
     setRepositories((prev) => [...prev, created]);
     setSelectedId(created.id);
+    setShowExplore(false);
     setShowSettings(false);
     setGlobalError(null);
 
     await handleCheckUpdates(created.id);
+  }
+
+  async function handleAddFromExplore(result: OnlineSearchResult) {
+    const providerKey = result.provider.toLowerCase();
+    const isCodeberg = providerKey === "codeberg";
+    const backendProvider = isCodeberg ? "gitea" : providerKey;
+    const baseUrl = isCodeberg
+      ? "https://codeberg.org"
+      : providerKey === "gitlab"
+        ? "https://gitlab.com"
+        : providerKey === "modrinth"
+          ? "https://modrinth.com"
+          : providerKey === "hangar"
+            ? "https://hangar.papermc.io"
+            : providerKey === "curseforge"
+              ? "https://www.curseforge.com"
+              : "https://github.com";
+
+    // Passing the full Modrinth URL lets the backend infer project_type immediately.
+    const input = providerKey === "modrinth" ? result.url : result.id;
+
+    try {
+      const created = await api.addRepository(
+        input,
+        result.title || result.id,
+        backendProvider,
+        baseUrl,
+      );
+      setRepositories((prev) => [...prev, created]);
+      setGlobalError(null);
+      pushToast({
+        kind: "success",
+        title: t("explore.addedToastTitle"),
+        message: created.alias,
+      });
+      void handleCheckUpdates(created.id);
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        title: t("explore.addErrorTitle"),
+        message: localizeBackendError(err, t, "repoModal.errorAdd"),
+      });
+      throw err;
+    }
   }
 
   async function handleEditRepo(
@@ -935,16 +983,23 @@ export function App() {
         repositories={repositories}
         selectedId={selectedId}
         searchQuery={searchQuery}
+        showExplore={showExplore}
         showSettings={showSettings}
         isCheckingAll={isCheckingAll}
         onSearchChange={setSearchQuery}
         onSelectRepo={(id) => {
           setSelectedId(id);
+          setShowExplore(false);
+          setShowSettings(false);
+        }}
+        onOpenExplore={() => {
+          setShowExplore(true);
           setShowSettings(false);
         }}
         onOpenAddModal={() => setShowAddModal(true)}
         onOpenSettings={() => {
           setSettingsInitialCategory("general");
+          setShowExplore(false);
           setShowSettings(true);
         }}
         onCheckAll={() => void handleCheckAll()}
@@ -970,6 +1025,19 @@ export function App() {
             onNotify={(kind, title, message) =>
               pushToast({ kind, title, message })
             }
+          />
+        ) : showExplore ? (
+          <ExploreView
+            repositories={repositories}
+            hasCurseForgeApiKey={Boolean(
+              settings.providerTokens.curseforge?.trim(),
+            )}
+            onAddSearchResult={handleAddFromExplore}
+            onOpenSecuritySettings={() => {
+              setSettingsInitialCategory("security");
+              setShowExplore(false);
+              setShowSettings(true);
+            }}
           />
         ) : selectedRepo ? (
           <RepoDetail
@@ -1040,6 +1108,11 @@ export function App() {
       {showAddModal && (
         <AddRepoModal
           onClose={() => setShowAddModal(false)}
+          onOpenExplore={() => {
+            setShowAddModal(false);
+            setShowSettings(false);
+            setShowExplore(true);
+          }}
           onSubmit={handleAddRepo}
         />
       )}

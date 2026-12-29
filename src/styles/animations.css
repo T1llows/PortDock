@@ -217,6 +217,8 @@
 .btn,
 .btn-icon,
 .repo-item,
+.repo-group-header,
+.sidebar-group-toggle,
 .tab-btn,
 .theme-card,
 .language-card,
@@ -235,11 +237,27 @@
 .mc-filter-select,
 .mc-filter-toggle,
 .mc-filter-clear,
-.mod-filters-toggle {
+.mod-filters-toggle,
+.explore-chip,
+.explore-type-chip,
+.explore-search-clear,
+.explore-search-input-wrap input,
+.explore-add-btn {
   transition:
     background-color var(--dur-fast) var(--ease-out),
     border-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
+}
+
+.explore-card {
+  animation: rise-in var(--dur-slow) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 28ms);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.explore-skeleton-box,
+.explore-skeleton-line {
+  animation: pulse-opacity 1.5s ease-in-out infinite;
 }
 
 .anim-filter-update {
@@ -307,6 +325,39 @@
 
 .repo-item.active::after {
   opacity: 1;
+}
+
+/* Grupos colapsables de la sidebar: rotación del chevron y acordeón suave */
+.repo-group-chevron {
+  transition:
+    transform var(--dur-base) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.repo-group-header[aria-expanded="true"] .repo-group-chevron {
+  transform: rotate(90deg);
+}
+
+.repo-group-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-top: 2px;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--dur-slow) var(--ease-out),
+    margin-top var(--dur-slow) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out);
+}
+
+.repo-group-body.is-collapsed {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.repo-group-update-dot {
+  animation: fade-in var(--dur-base) var(--ease-out) both;
 }
 
 /* ---------------------------------------------------------------------------

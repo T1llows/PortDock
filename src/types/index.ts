@@ -179,6 +179,35 @@ export interface ExistingInstallInfo {
   currentVersion: string | null;
 }
 
+export type OnlineSearchProvider =
+  | "github"
+  | "modrinth"
+  | "hangar"
+  | "curseforge"
+  | "gitlab"
+  | "codeberg";
+
+export interface OnlineSearchResult {
+  provider: OnlineSearchProvider | string;
+  id: string;
+  title: string;
+  author: string;
+  description: string;
+  url: string;
+  icon_url: string | null;
+  banner_url: string | null;
+  language: string | null;
+  popularity: number;
+  popularity_kind: "stars" | "downloads" | string;
+  project_type: string | null;
+  loaders: string[];
+}
+
+export interface OnlineSearchResponse {
+  results: OnlineSearchResult[];
+  errors_by_provider: Record<string, string>;
+}
+
 export interface DownloadResult {
   repo: TrackedRepo;
   installPath: string;

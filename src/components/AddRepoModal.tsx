@@ -33,6 +33,7 @@ export interface ModFiltersPayload {
 interface AddRepoModalProps {
   initialRepo?: TrackedRepo | null;
   onClose: () => void;
+  onOpenExplore?: () => void;
   onSubmit: (payload: {
     input: string;
     alias: string;
@@ -46,6 +47,7 @@ interface AddRepoModalProps {
 export function AddRepoModal({
   initialRepo = null,
   onClose,
+  onOpenExplore,
   onSubmit,
 }: AddRepoModalProps) {
   const { t } = useI18n();
@@ -402,6 +404,16 @@ export function AddRepoModal({
           )}
 
           {error && <p className="alert alert-error">{error}</p>}
+
+          {!isEditing && onOpenExplore && (
+            <button
+              type="button"
+              className="repo-modal-explore-link"
+              onClick={() => onOpenExplore()}
+            >
+              {t("repoModal.searchOnlineCta")}
+            </button>
+          )}
 
           <div className="modal-actions">
             <button

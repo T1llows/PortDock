@@ -27,6 +27,7 @@ PortDock/
 │   ├── components/
 │   │   ├── Sidebar.tsx
 │   │   ├── AddRepoModal.tsx
+│   │   ├── ExploreView.tsx      # vista Explorar / búsqueda online multi-proveedor
 │   │   ├── RepoDetail.tsx
 │   │   ├── AssetRow.tsx         # fila de asset con VirusTotal y badge SHA-256
 │   │   ├── ChecksumMismatchModal.tsx # alerta si falla la verificación SHA-256
@@ -69,6 +70,7 @@ PortDock/
         ├── commands.rs
         ├── storage.rs
         ├── checksum.rs          # resolución y comparación SHA-256 en descargas
+        ├── search.rs            # búsqueda online paralela multi-proveedor + caché TTL en memoria
         ├── virustotal.rs        # análisis opcional VirusTotal API v3 + caché 24h
         ├── archive.rs
         ├── downloader.rs
@@ -169,6 +171,7 @@ pub trait ReleaseProvider: Send + Sync {
 | `set_installed_version` | `id: String`, `version?: String` | `TrackedRepo` | Marca/desmarca la versión instalada y recalcula `hasUpdate`. |
 | `fetch_repo_readme` | `id: String`, `forceRefresh?: bool` | `ReadmeResponse` | Obtiene el README vía `ReleaseProvider` usando caché local y `ETag`/`If-None-Match`. |
 | `open_external_url` | `url: String` | `()` | Valida protocolo `http://`/`https://` y abre la URL en el navegador externo del SO. |
+| `search_online_projects` | `query`, `providers`, `mcProjectType?`, `limitPerProvider?` | `OnlineSearchResponse` | Busca proyectos/mods en paralelo en GitHub, Modrinth, Hangar, CurseForge, GitLab y Codeberg con caché en memoria (2.5 min). |
 | `scan_asset_virustotal` | `downloadUrl: String`, `sha256?: String` | `VirusTotalScanResult` | Analiza un asset en VirusTotal API v3 (caché 24 h, cascada hash → URL → análisis + polling) con errores tipados `VirusTotalError`. |
 | `get_settings` | — | `AppSettings` | Obtiene todos los ajustes locales (PAT, VirusTotal key, carpeta, bandeja, chequeo, apariencia). |
 | `save_settings` | `settings: AppSettings` | `AppSettings` | Guarda los ajustes (intervalo acotado a 5–1440 min; **conserva** la apariencia ya guardada y despierta al chequeador). |
@@ -564,3 +567,69 @@ npm run tauri build
 - [x] Proveedores Modrinth, Hangar (PaperMC) y CurseForge (BYOK opcional), filtros de compatibilidad, manejo seguro de `.jar`/`.mrpack` y verificación `SHA-512` (Sección 18).
 - [x] Integración frontend completa para Modrinth, Hangar y CurseForge con diseño Carbon, filtros rápidos, `external_only`, `SHA-512`, BYOK CurseForge e i18n ES/EN (Sección 18).
 - [x] Enrutamiento inteligente de carpetas para Minecraft (mods, resource packs, shaders, modpacks `.mrpack`) configurable en Ajustes y acción "Abrir con launcher" (Sección 18).
+- [x] Motor de búsqueda online multi-proveedor en Rust (`src-tauri/src/search.rs`) con comando `search_online_projects`, ejecución paralela, timeouts y caché TTL en memoria (Sección 20).
+
+## 20. Motor de búsqueda online multi-proveedor (`src-tauri/src/search.rs`)
+
+- **Modelo unificado (`OnlineSearchResult` y `OnlineSearchResponse`):**
+  - Campos comunes serializables: `provider`, `id`, `title`, `author`, `description` (espacios colapsados y truncado seguro por carácter UTF-8 a ≤ 200 caracteres), `url`, `icon_url`, `banner_url` (`featured_gallery` de Modrinth), `language` (lenguaje principal en GitHub), `popularity`, `popularity_kind` (`"stars"` | `"downloads"`), `project_type` (`"mod"`, `"modpack"`, `"shader"`, `"resourcepack"`, `"plugin"`, `"datapack"`, `"repo"`) y `loaders`.
+  - Respuesta agregada `{ results, errors_by_provider }` para tolerar fallos parciales o timeouts sin abortar la búsqueda completa.
+- **Comando Tauri `search_online_projects` (`src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`):**
+  - Ejecución en paralelo (`futures_util::future::join_all`) con timeout de **9 s** por proveedor y límite acotado (`1..=25`, por defecto `10`).
+  - Proveedores soportados y endpoints oficiales:
+    - **GitHub:** `GET https://api.github.com/search/repositories` (usa token `provider_tokens.github` si existe).
+    - **Modrinth:** `GET https://api.modrinth.com/v2/search` (`User-Agent` de PortDock y `facets=[["project_type:{type}"]]` cuando se indica `mc_project_type`).
+    - **Hangar:** `GET https://hangar.papermc.io/api/v1/projects`.
+    - **CurseForge:** `GET https://api.curseforge.com/v1/mods/search?gameId=432` con `provider_tokens.curseforge` (si falta la key, reporta `"MissingCurseForgeKey"` solo en `errors_by_provider` sin afectar al resto).
+    - **GitLab** y **Codeberg:** `GET https://gitlab.com/api/v4/projects` y `GET https://codeberg.org/api/v1/repos/search` (con tokens opcionales si están configurados).
+  - Tokens extraídos en `SearchTokens` (redactados en `Debug`) sin mantener `MutexGuard` durante llamadas `async`.
+- **Caché corto en memoria (`SearchCache`):**
+  - TTL de **150 s** (2.5 minutos), capacidad máxima de 64 entradas y clave normalizada `(query, providers ordenados y deduplicados, mc_project_type, limit_per_provider)`.
+  - Se limpia automáticamente en `save_settings` para reflejar cambios en los tokens al instante.
+- **Verificación:**
+  - `cargo fmt --manifest-path src-tauri/Cargo.toml`: ✅ OK
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (VS 18 BuildTools): ✅ OK (0 warnings)
+  - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 0 warnings en `search.rs`, `commands.rs` y `lib.rs` (persiste 1 aviso preexistente `clippy::needless_return` en `src/downloader.rs:214`, no modificado).
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **82 passed, 0 failed** (incluye 9 tests nuevos en `search::tests` validando `banner_url` y `language`).
+  - **Sin `git push`.**
+
+### Vista Frontend "Explorar" (`src/components/ExploreView.tsx`)
+
+- **Acceso y layout:** botón de navegación principal **Explorar** (`Compass`) en `Sidebar.tsx` (misma altura `min-height: 36px`, `border-radius`, gap limpio de `8px`, borde sutil en reposo y acento suave `--color-primary-soft` / `--border-active` al estar activo) y enlace *"¿No tienes la URL? Buscar online →"* en `AddRepoModal.tsx`. Contenedor centrado (`max-width: 980px; margin: 0 auto`) igual que Repositorios y Ajustes.
+- **Controles de búsqueda y fuentes:**
+  - Barra principal con icono, botón limpiar (`×`) y ejecución solo al presionar `Enter` o clic en **Buscar** (protege rate-limits).
+  - Chips multi-select (`GitHub`, `Modrinth`, `Hangar`, `CurseForge`) persistidos en `localStorage` (`"portdock:explore-providers"`).
+  - Aviso compacto inline cuando `CurseForge` está activo sin API key configurada, con acceso directo a *Ajustes → Seguridad* sin bloquear las demás fuentes.
+  - Filtro rápido de tipo de contenido de Minecraft (`Todos`, `Mods`, `Modpacks`, `Shaders`, `Resource Packs`, `Plugins`) visible cuando `Modrinth` o `CurseForge` están seleccionados.
+- **Resultados, miniaturas y "+ Agregar" nativo:**
+  - 6 skeletons sobrios de carga mientras consulta las APIs y banner de errores parciales por proveedor.
+  - Grid de tarjetas con animación escalonada `rise-in` (`--i`), `banner_url` compacto opcional (`loading="lazy"`, `object-fit: cover`), icono `44×44` con fallback de inicial si falla la carga, badge de proveedor, descripción limitada a 2 líneas, popularidad formateada (`★` / `↓` como `12.4k` / `1.2M`), pill de `language` (GitHub), hasta 3 pills de loader, enlace web externo (`↗`) y botón **"+ Agregar"** que reutiliza `api.addRepository` y cambia a **"✓ Seguido"** / **"✓ Tracked"** deshabilitado al quedar seguido.
+- **CSP (`src-tauri/tauri.conf.json`):** `app.security.csp` verificado en `null`, permitiendo cargar miniaturas remotas (`cdn.modrinth.com`, `avatars.githubusercontent.com`, `media.forgecdn.net`, `hangarcdn.papermc.io`) sin afectar el resto de la app.
+- **Estilos, animaciones e i18n:** `src/styles/app.css` y `src/styles/animations.css` usando solo `var(--token)` (0 colores hex literales), `flex-wrap: wrap` / `min-width: 0` / `white-space: nowrap`, y soporte completo de `.app-paused` y `prefers-reduced-motion`. Claves completas añadidas en `src/i18n/types.ts`, `src/i18n/es.ts` y `src/i18n/en.ts`.
+- **Verificación Frontend:**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`6.57s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets`: ✅ OK (`4.40s`)
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **82 passed, 0 failed**
+  - **Sin `git push`.**
+
+## 21. Agrupación colapsable por plataforma en la Sidebar
+
+- **Helpers de agrupación (`src/utils/providers.ts`):**
+  - Añadidos `SidebarPlatformGroupId`, `SIDEBAR_PLATFORM_ORDER` (`github`, `gitlab`, `codeberg`, `gitea`, `modrinth`, `hangar`, `curseforge`), `getSidebarPlatformGroupId` y `groupReposByPlatform` (omite grupos vacíos y cuenta actualizaciones pendientes por grupo).
+  - `getProviderDisplayInfo` expone ahora `isCustomHost` para distinguir instancias self-hosted de Gitea/Forgejo/GitLab.
+- **Sidebar colapsable y toggle de vista (`src/components/Sidebar.tsx`):**
+  - Agrupa los repositorios/mods por plataforma con cabecera compacta: chevron (`ChevronRight` con rotación suave `90°`), nombre con su tono discreto (verde en Modrinth, azul en Hangar, ámbar en CurseForge, neutro en GitHub/GitLab/Codeberg/Gitea/Forgejo), contador monoespaciado (`tabular-nums`) y punto ámbar (`update-dot`) cuando el grupo está colapsado y tiene actualizaciones pendientes.
+  - **Persistencia en `localStorage`:** `"portdock:sidebar-grouped"` (activo por defecto) y `"portdock:sidebar-collapsed-groups"`.
+  - **Buscador:** al escribir en la barra de búsqueda se expanden automáticamente los grupos con coincidencias y se ocultan los vacíos sin sobrescribir las preferencias colapsadas guardadas.
+  - **Tarjetas más limpias:** en vista agrupada se omite la etiqueta de plataforma repetida y solo se conserva el dominio corto en hosts personalizados (`isCustomHost`). En vista de lista simple se mantiene el comportamiento original.
+  - **Toggle discreto junto al buscador:** icono `ListTree` / `List` con tooltip y `aria-label` traducidos para alternar entre vista agrupada y lista simple.
+- **Estilos, animaciones e i18n (`src/styles/app.css`, `src/styles/animations.css`, `src/i18n/types.ts`, `es.ts`, `en.ts`):**
+  - Transición suave de acordeón con `grid-template-rows` + `margin-top` + `opacity` y rotación del chevron, respetando `.app-paused` y `prefers-reduced-motion`, más `tabIndex={-1}` y `aria-hidden` en ítems colapsados.
+  - Blindaje contra desborde horizontal (`overflow-x: hidden`, `min-width: 0`, `ellipsis`) en la sidebar de `248px`.
+  - Nuevas claves i18n (`sidebar.viewSwitchToFlat`, `sidebar.viewSwitchToGrouped`, `sidebar.viewToggleAria`, `sidebar.groupCountAriaOne/Many`, `sidebar.groupHasUpdatesOne/Many`) en `es.ts` y `en.ts`.
+  - `0` colores hexadecimales literales en `app.css` y `animations.css` (solo `var(--token)`).
+- **Verificación:**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.96s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - **Sin `git push`.**

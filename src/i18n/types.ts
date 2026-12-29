@@ -22,7 +22,15 @@ export interface TranslationSchema {
   "sidebar.pendingUpdatesMany": string;
   "sidebar.searchPlaceholder": string;
   "sidebar.searchAria": string;
+  "sidebar.viewSwitchToFlat": string;
+  "sidebar.viewSwitchToGrouped": string;
+  "sidebar.viewToggleAria": string;
+  "sidebar.groupCountAriaOne": string;
+  "sidebar.groupCountAriaMany": string;
+  "sidebar.groupHasUpdatesOne": string;
+  "sidebar.groupHasUpdatesMany": string;
   "sidebar.addRepo": string;
+  "sidebar.explore": string;
   "sidebar.checkAllTitle": string;
   "sidebar.reposAria": string;
   "sidebar.emptyNoRepos": string;
@@ -146,6 +154,7 @@ export interface TranslationSchema {
   "repoModal.submitAdding": string;
   "repoModal.submitUpdate": string;
   "repoModal.submitAdd": string;
+  "repoModal.searchOnlineCta": string;
 
   // Repo Detail
   "detail.newUpdate": string;
@@ -569,6 +578,43 @@ export interface TranslationSchema {
   "color.lime": string;
   "color.salmon": string;
   "color.gray": string;
+
+  // Explore / online search
+  "explore.title": string;
+  "explore.subtitle": string;
+  "explore.searchPlaceholder": string;
+  "explore.searchAria": string;
+  "explore.clearSearchAria": string;
+  "explore.searchBtn": string;
+  "explore.searchingBtn": string;
+  "explore.providersLabel": string;
+  "explore.noProviderHint": string;
+  "explore.curseforgeKeyMissing": string;
+  "explore.openSecuritySettings": string;
+  "explore.mcTypeLabel": string;
+  "explore.mcTypeAll": string;
+  "explore.mcTypeMod": string;
+  "explore.mcTypeModpack": string;
+  "explore.mcTypeShader": string;
+  "explore.mcTypeResourcepack": string;
+  "explore.mcTypePlugin": string;
+  "explore.idleTitle": string;
+  "explore.idleDesc": string;
+  "explore.emptyTitle": string;
+  "explore.emptyDesc": string;
+  "explore.partialErrorsTitle": string;
+  "explore.resultsCountOne": string;
+  "explore.resultsCountMany": string;
+  "explore.byAuthor": string;
+  "explore.starsTitle": string;
+  "explore.downloadsTitle": string;
+  "explore.openWeb": string;
+  "explore.addBtn": string;
+  "explore.addingBtn": string;
+  "explore.trackedBtn": string;
+  "explore.addedToastTitle": string;
+  "explore.addErrorTitle": string;
+  "explore.searchError": string;
 }
 
 export type TranslationKey = keyof TranslationSchema;

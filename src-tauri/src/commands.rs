@@ -20,6 +20,7 @@ use crate::providers::{
     infer_project_type_from_coords, parse_repo_input, FetchReadmeResult, FetchReleasesResult,
     ProviderKind, ProviderRegistry, ReadmeInfo, ReleaseInfo,
 };
+use crate::search::{self, OnlineSearchResponse, SearchCache, SearchCacheKey, SearchTokens};
 use crate::storage::{
     clamp_check_interval, compute_has_update, effective_language, normalize_language, AppSettings,
     AppStore, AppearanceSettings, Storage, TrackedRepo,
@@ -37,6 +38,7 @@ pub struct AppState {
     /// Wakes the background checker when interval/enable settings change.
     pub settings_changed: Arc<tokio::sync::Notify>,
     pub vt_cache: Mutex<VirusTotalCache>,
+    pub search_cache: Mutex<SearchCache>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -798,6 +800,10 @@ pub fn save_settings(
     state.storage.save(&store)?;
     drop(store);
 
+    if let Ok(mut cache) = state.search_cache.lock() {
+        cache.clear();
+    }
+
     crate::background::update_tray_language(
         &app,
         effective_language(normalized.language.as_deref()),
@@ -1039,12 +1045,8 @@ pub async fn download_and_install_asset(
             .ok_or_else(|| "Repositorio no encontrado".to_string())?;
 
         let base_install_dir = resolve_base_install_dir(&app, &store.settings);
-        let target_install_dir = resolve_repo_install_dir_for_asset(
-            &app,
-            &store.settings,
-            target,
-            Some(&asset_name),
-        );
+        let target_install_dir =
+            resolve_repo_install_dir_for_asset(&app, &store.settings, target, Some(&asset_name));
         let target_install_dir_str = target_install_dir.to_string_lossy().to_string();
         let effective_project_type = resolve_effective_project_type(target, Some(&asset_name));
         let no_extract_mc =
@@ -1142,7 +1144,13 @@ pub async fn download_and_install_asset(
             extracted,
             checksum,
             saved_file_path,
-        } => (install_path, backup_path, extracted, checksum, saved_file_path),
+        } => (
+            install_path,
+            backup_path,
+            extracted,
+            checksum,
+            saved_file_path,
+        ),
     };
 
     let updated_repo = {
@@ -1581,6 +1589,63 @@ pub async fn pick_directory(initial_dir: Option<String>) -> Result<Option<String
     })
     .await
     .map_err(|e| format!("Error al abrir selector de carpeta: {e}"))
+}
+
+#[tauri::command]
+pub async fn search_online_projects(
+    state: State<'_, AppState>,
+    query: String,
+    providers: Vec<String>,
+    mc_project_type: Option<String>,
+    limit_per_provider: Option<u8>,
+) -> Result<OnlineSearchResponse, String> {
+    let trimmed_query = query.trim().to_string();
+    let normalized_providers = search::normalize_providers(&providers);
+    if trimmed_query.is_empty() || normalized_providers.is_empty() {
+        return Ok(OnlineSearchResponse::default());
+    }
+
+    let limit = search::clamp_limit(limit_per_provider);
+    let cache_key = SearchCacheKey::new(
+        &trimmed_query,
+        &normalized_providers,
+        mc_project_type.as_deref(),
+        limit,
+    );
+
+    if let Ok(mut cache) = state.search_cache.lock() {
+        if let Some(cached) = cache.get(&cache_key) {
+            return Ok(cached);
+        }
+    }
+
+    let tokens = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+        SearchTokens {
+            github: store.settings.provider_tokens.github.clone(),
+            gitlab: store.settings.provider_tokens.gitlab.clone(),
+            codeberg: store.settings.provider_tokens.codeberg.clone(),
+            curseforge: store.settings.provider_tokens.curseforge.clone(),
+        }
+    };
+
+    let response = search::execute_online_search(
+        &trimmed_query,
+        &normalized_providers,
+        mc_project_type.as_deref(),
+        limit,
+        &tokens,
+    )
+    .await;
+
+    if let Ok(mut cache) = state.search_cache.lock() {
+        cache.insert(cache_key, response.clone());
+    }
+
+    Ok(response)
 }
 
 #[tauri::command]

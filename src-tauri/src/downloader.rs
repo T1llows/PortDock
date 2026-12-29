@@ -155,7 +155,9 @@ pub fn is_no_extract_minecraft_download(asset_name: &str, project_type: Option<&
         return true;
     }
     matches!(
-        project_type.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        project_type
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref(),
         Some("mod" | "resourcepack" | "shader" | "modpack")
     )
 }
@@ -441,7 +443,7 @@ pub async fn download_and_install(
                     speed_bytes_per_sec: 0.0,
                     message: Some(msg.clone()),
                     checksum: None,
-saved_file_path: None,
+                    saved_file_path: None,
                 },
             );
             return Err(msg);
@@ -468,7 +470,7 @@ saved_file_path: None,
                 speed_bytes_per_sec: 0.0,
                 message: Some(msg.clone()),
                 checksum: None,
-saved_file_path: None,
+                saved_file_path: None,
             },
         );
         return Err(msg);
@@ -511,7 +513,7 @@ saved_file_path: None,
                     speed_bytes_per_sec: 0.0,
                     message: Some("Descarga cancelada por el usuario.".to_string()),
                     checksum: None,
-saved_file_path: None,
+                    saved_file_path: None,
                 },
             );
             return Err("Descarga cancelada por el usuario".to_string());
@@ -537,7 +539,7 @@ saved_file_path: None,
                         speed_bytes_per_sec: 0.0,
                         message: Some(msg.clone()),
                         checksum: None,
-saved_file_path: None,
+                        saved_file_path: None,
                     },
                 );
                 return Err(msg);
@@ -575,7 +577,7 @@ saved_file_path: None,
                     speed_bytes_per_sec: downloaded as f64 / elapsed,
                     message: None,
                     checksum: None,
-saved_file_path: None,
+                    saved_file_path: None,
                 },
             );
             last_emit = Instant::now();
@@ -603,7 +605,7 @@ saved_file_path: None,
             speed_bytes_per_sec: downloaded as f64 / elapsed,
             message: None,
             checksum: None,
-saved_file_path: None,
+            saved_file_path: None,
         },
     );
 
@@ -631,7 +633,7 @@ saved_file_path: None,
                 speed_bytes_per_sec: 0.0,
                 message: Some("Verificando checksum...".to_string()),
                 checksum: None,
-saved_file_path: None,
+                saved_file_path: None,
             },
         );
 
@@ -689,7 +691,7 @@ saved_file_path: None,
                 speed_bytes_per_sec: 0.0,
                 message: None,
                 checksum: Some(verification),
-saved_file_path: None,
+                saved_file_path: None,
             },
         );
         return Ok(DownloadOutcome::MismatchPaused {
@@ -717,7 +719,8 @@ pub async fn finalize_install(
     cancel_flag: Arc<AtomicBool>,
 ) -> Result<(String, Option<String>, bool, Option<String>), String> {
     let safe_asset_name = sanitize_path_segment(&pending.asset_name);
-    let preserve_siblings = pending.preserve_sibling_files || is_mod_package_asset(&pending.asset_name);
+    let preserve_siblings =
+        pending.preserve_sibling_files || is_mod_package_asset(&pending.asset_name);
 
     // Handle backup safely: for Minecraft files (.jar / .mrpack / resourcepacks / shaders / modpacks),
     // only touch the previous file belonging to this project so sibling files in shared folders are preserved.
@@ -772,7 +775,7 @@ pub async fn finalize_install(
                     speed_bytes_per_sec: 0.0,
                     message: Some(format!("Guardando backup en {}", backup_dir.display())),
                     checksum: Some(pending.checksum.clone()),
-saved_file_path: None,
+                    saved_file_path: None,
                 },
             );
 
@@ -821,7 +824,7 @@ saved_file_path: None,
                 speed_bytes_per_sec: 0.0,
                 message: Some(format!("Guardando backup en {}", backup_dir.display())),
                 checksum: Some(pending.checksum.clone()),
-saved_file_path: None,
+                saved_file_path: None,
             },
         );
 
@@ -861,7 +864,7 @@ saved_file_path: None,
                 speed_bytes_per_sec: 0.0,
                 message: Some("Descomprimiendo archivo ZIP...".to_string()),
                 checksum: Some(pending.checksum.clone()),
-saved_file_path: None,
+                saved_file_path: None,
             },
         );
 
@@ -904,7 +907,7 @@ saved_file_path: None,
                                 speed_bytes_per_sec: 0.0,
                                 message: Some(format!("Extrayendo {cur}/{total} elementos...")),
                                 checksum: checksum_opt.clone(),
-saved_file_path: None,
+                                saved_file_path: None,
                             },
                         );
                         last_extract_emit = Instant::now();
@@ -935,7 +938,7 @@ saved_file_path: None,
                     speed_bytes_per_sec: 0.0,
                     message: Some(err.clone()),
                     checksum: Some(pending.checksum.clone()),
-saved_file_path: None,
+                    saved_file_path: None,
                 },
             );
             return Err(err);
@@ -1039,21 +1042,39 @@ mod tests {
 
     #[test]
     fn detects_no_extract_minecraft_downloads() {
-        assert!(is_no_extract_minecraft_download("pack.zip", Some("resourcepack")));
+        assert!(is_no_extract_minecraft_download(
+            "pack.zip",
+            Some("resourcepack")
+        ));
         assert!(is_no_extract_minecraft_download("bsl.zip", Some("shader")));
-        assert!(is_no_extract_minecraft_download("modpack.zip", Some("modpack")));
+        assert!(is_no_extract_minecraft_download(
+            "modpack.zip",
+            Some("modpack")
+        ));
         assert!(is_no_extract_minecraft_download("sodium.jar", Some("mod")));
         assert!(is_no_extract_minecraft_download("pack.mrpack", None));
-        assert!(!is_no_extract_minecraft_download("server-plugin.zip", Some("plugin")));
+        assert!(!is_no_extract_minecraft_download(
+            "server-plugin.zip",
+            Some("plugin")
+        ));
         assert!(!is_no_extract_minecraft_download("app-win64.zip", None));
     }
 
     #[test]
     fn maps_curseforge_class_ids() {
         assert_eq!(crate::providers::map_curseforge_class_id(6), Some("mod"));
-        assert_eq!(crate::providers::map_curseforge_class_id(4471), Some("modpack"));
-        assert_eq!(crate::providers::map_curseforge_class_id(12), Some("resourcepack"));
-        assert_eq!(crate::providers::map_curseforge_class_id(6552), Some("shader"));
+        assert_eq!(
+            crate::providers::map_curseforge_class_id(4471),
+            Some("modpack")
+        );
+        assert_eq!(
+            crate::providers::map_curseforge_class_id(12),
+            Some("resourcepack")
+        );
+        assert_eq!(
+            crate::providers::map_curseforge_class_id(6552),
+            Some("shader")
+        );
         assert_eq!(crate::providers::map_curseforge_class_id(5), Some("plugin"));
         assert_eq!(crate::providers::map_curseforge_class_id(99999), None);
     }

@@ -4,6 +4,7 @@ pub mod checksum;
 pub mod commands;
 pub mod downloader;
 pub mod providers;
+pub mod search;
 pub mod storage;
 pub mod virustotal;
 
@@ -55,6 +56,7 @@ pub fn run() {
                 pending_checksum_installs: Mutex::new(HashMap::new()),
                 settings_changed: Arc::new(tokio::sync::Notify::new()),
                 vt_cache: Mutex::new(vt_cache),
+                search_cache: Mutex::new(search::SearchCache::new()),
             });
 
             background::setup_tray(app.handle())?;
@@ -79,6 +81,7 @@ pub fn run() {
             commands::set_repo_mod_filters,
             commands::fetch_repo_readme,
             commands::open_external_url,
+            commands::search_online_projects,
             commands::scan_asset_virustotal,
             commands::get_settings,
             commands::save_settings,

@@ -23,6 +23,90 @@ export type ProviderBadgeVariant =
   | "hangar"
   | "default";
 
+export type SidebarPlatformGroupId =
+  | "github"
+  | "gitlab"
+  | "codeberg"
+  | "gitea"
+  | "modrinth"
+  | "hangar"
+  | "curseforge";
+
+export const SIDEBAR_PLATFORM_ORDER: readonly SidebarPlatformGroupId[] = [
+  "github",
+  "gitlab",
+  "codeberg",
+  "gitea",
+  "modrinth",
+  "hangar",
+  "curseforge",
+] as const;
+
+export interface SidebarPlatformGroupMeta {
+  id: SidebarPlatformGroupId;
+  label: string;
+  variant: ProviderBadgeVariant;
+}
+
+const SIDEBAR_PLATFORM_META: Record<
+  SidebarPlatformGroupId,
+  SidebarPlatformGroupMeta
+> = {
+  github: { id: "github", label: "GitHub", variant: "default" },
+  gitlab: { id: "gitlab", label: "GitLab", variant: "default" },
+  codeberg: { id: "codeberg", label: "Codeberg", variant: "default" },
+  gitea: { id: "gitea", label: "Gitea / Forgejo", variant: "default" },
+  modrinth: { id: "modrinth", label: "Modrinth", variant: "modrinth" },
+  hangar: { id: "hangar", label: "Hangar", variant: "hangar" },
+  curseforge: { id: "curseforge", label: "CurseForge", variant: "curseforge" },
+};
+
+export function getSidebarPlatformGroupId(
+  repo: Pick<TrackedRepo, "provider" | "baseUrl">,
+): SidebarPlatformGroupId {
+  if (repo.provider === "modrinth") return "modrinth";
+  if (repo.provider === "hangar") return "hangar";
+  if (repo.provider === "curseforge") return "curseforge";
+  if (repo.provider === "github") return "github";
+  if (repo.provider === "gitlab") return "gitlab";
+  const hostLower = extractHost(repo.baseUrl).toLowerCase();
+  if (hostLower === "codeberg.org") return "codeberg";
+  return "gitea";
+}
+
+export interface SidebarPlatformGroup {
+  meta: SidebarPlatformGroupMeta;
+  items: TrackedRepo[];
+  updateCount: number;
+}
+
+export function groupReposByPlatform(
+  repos: TrackedRepo[],
+): SidebarPlatformGroup[] {
+  const buckets = new Map<SidebarPlatformGroupId, TrackedRepo[]>();
+  for (const repo of repos) {
+    const groupId = getSidebarPlatformGroupId(repo);
+    const list = buckets.get(groupId);
+    if (list) {
+      list.push(repo);
+    } else {
+      buckets.set(groupId, [repo]);
+    }
+  }
+
+  const groups: SidebarPlatformGroup[] = [];
+  for (const id of SIDEBAR_PLATFORM_ORDER) {
+    const items = buckets.get(id);
+    if (!items || items.length === 0) continue;
+    groups.push({
+      meta: SIDEBAR_PLATFORM_META[id],
+      items,
+      updateCount: items.filter((r) => r.hasUpdate).length,
+    });
+  }
+  return groups;
+}
+
 export interface ProviderPresetOption {
   id: ProviderPreset;
   label: string;
@@ -297,6 +381,7 @@ export function getProviderDisplayInfo(
   host: string;
   fullLabel: string;
   variant: ProviderBadgeVariant;
+  isCustomHost: boolean;
 } {
   const host = extractHost(repo.baseUrl);
   const hostLower = host.toLowerCase();
@@ -336,6 +421,7 @@ export function getProviderDisplayInfo(
     host,
     fullLabel: isKnownHost ? label : `${label} · ${host}`,
     variant,
+    isCustomHost: !isKnownHost,
   };
 }
 
