@@ -102,7 +102,7 @@ export const es: TranslationSchema = {
   "app.cancelDownloadError": "No se pudo cancelar la descarga.",
   "app.openFolderError": "No se pudo abrir la carpeta.",
   "app.openFileError": "No se pudo abrir el archivo con la aplicación predeterminada.",
-  "app.launchPortError": "No se pudo ejecutar el port.",
+  "app.launchPortError": "No se pudo ejecutar la aplicación.",
   "app.saveThemeErrorTitle": "No se pudo guardar el tema",
   "app.saveOnboardingErrorTitle": "No se pudo guardar la selección de tema",
   "app.saveLanguageErrorTitle": "No se pudo guardar el idioma",
@@ -211,9 +211,13 @@ export const es: TranslationSchema = {
   "detail.editRepo": "Editar repositorio",
   "detail.openFolder": "Abrir carpeta",
   "detail.openFolderDefaultTitle": "Abrir carpeta de instalación",
-  "detail.launchPort": "Ejecutar Port",
+  "detail.launchPort": "Ejecutar",
   "detail.launchExecTitle": "Ejecutar {path}",
-  "detail.launchPickTitle": "Elegir ejecutable y lanzar port",
+  "detail.launchPickTitle": "Elegir ejecutable y ejecutar",
+  "detail.openModpack": "Abrir modpack",
+  "detail.openModpackTitle": "Abrir {asset} con el launcher asociado",
+  "detail.openModpackDisabledTitle":
+    "Descarga el modpack primero para abrirlo con tu launcher",
   "detail.changeExecutable": "Cambiar ejecutable principal",
   "detail.checking": "Consultando...",
   "detail.checkUpdates": "Buscar actualizaciones",
@@ -379,7 +383,7 @@ export const es: TranslationSchema = {
   "downloadSetup.introBefore": "Antes de descargar ",
   "downloadSetup.introMid": " de ",
   "downloadSetup.introAfter":
-    ", elige dónde guardar tus ports y cómo gestionar los archivos .zip. Podrás cambiarlo cuando quieras en ",
+    ", elige dónde guardar tus descargas y cómo gestionar los archivos .zip. Podrás cambiarlo cuando quieras en ",
   "downloadSetup.introStrong": "Ajustes → Descargas",
   "downloadSetup.baseDirLabel": "Carpeta base de guardado",
   "downloadSetup.resetDefaultDir": "Restaurar carpeta por defecto",
@@ -419,7 +423,7 @@ export const es: TranslationSchema = {
   // Select Executable Modal
   "exec.title": "Ejecutable principal — {alias}",
   "exec.introBefore": "Elige el ejecutable que se lanzará al pulsar ",
-  "exec.introStrong": "Ejecutar Port",
+  "exec.introStrong": "Ejecutar",
   "exec.introAfter": ". Se recordará para futuras ejecuciones.",
   "exec.browseFile": "Examinar archivo...",
   "exec.loading": "Buscando ejecutables en la carpeta...",
@@ -479,7 +483,7 @@ export const es: TranslationSchema = {
   "settings.autostartError": "No se pudo cambiar el inicio con el sistema",
   "settings.downloadsTitle": "Descargas e instalación",
   "settings.downloadsDescBefore":
-    "Carpeta base donde se extraerán los ports descargados. Cada repositorio se guarda en ",
+    "Carpeta base donde se extraerán las descargas. Cada repositorio se guarda en ",
   "settings.downloadsDescMid":
     ". Si dejas el campo vacío, se usa la ruta por defecto: ",
   "settings.baseDirLabel": "Carpeta base de instalación",
@@ -728,7 +732,7 @@ export const es: TranslationSchema = {
   "explore.mcTypeShader": "Shaders",
   "explore.mcTypeResourcepack": "Resource Packs",
   "explore.mcTypePlugin": "Plugins",
-  "explore.idleTitle": "Busca tu próximo port o mod",
+  "explore.idleTitle": "Busca tu próxima app o mod",
   "explore.idleDesc":
     "Escribe un nombre y presiona Enter o Buscar. Las peticiones se ejecutan solo al confirmar para cuidar los límites de cada API.",
   "explore.emptyTitle": "Sin resultados",

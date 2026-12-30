@@ -305,6 +305,60 @@ export function RepoDetail({
   const isDownloadComplete = activeDownload?.stage === "completed";
 
   const isMc = isMinecraftProvider(repo.provider);
+  const isModpack =
+    repo.projectType?.toLowerCase() === "modpack" ||
+    Boolean(repo.installedFileName?.toLowerCase().endsWith(".mrpack")) ||
+    Boolean(completedModpack?.filePath?.toLowerCase().endsWith(".mrpack")) ||
+    Boolean(activeDownload?.savedFilePath?.toLowerCase().endsWith(".mrpack"));
+
+  const isMinecraftNonExecutable =
+    !isModpack &&
+    (isMc ||
+      Boolean(repo.installedFileName?.toLowerCase().endsWith(".jar")) ||
+      repo.projectType === "mod" ||
+      repo.projectType === "shader" ||
+      repo.projectType === "resourcepack" ||
+      repo.projectType === "plugin" ||
+      repo.projectType === "datapack");
+
+  const modpackFilePath = useMemo(() => {
+    if (!isModpack) return null;
+    if (completedModpack?.filePath) return completedModpack.filePath;
+    if (
+      activeDownload?.stage === "completed" &&
+      activeDownload.savedFilePath &&
+      (activeDownload.savedFilePath.toLowerCase().endsWith(".mrpack") ||
+        activeDownload.savedFilePath.toLowerCase().endsWith(".zip"))
+    ) {
+      return activeDownload.savedFilePath;
+    }
+    if (
+      repo.installPath &&
+      repo.installedFileName &&
+      (repo.installedFileName.toLowerCase().endsWith(".mrpack") ||
+        repo.installedFileName.toLowerCase().endsWith(".zip"))
+    ) {
+      const sep = repo.installPath.includes("\\") ? "\\" : "/";
+      const base = repo.installPath.replace(/[\\/]+$/, "");
+      return `${base}${sep}${repo.installedFileName}`;
+    }
+    return null;
+  }, [
+    isModpack,
+    completedModpack,
+    activeDownload,
+    repo.installPath,
+    repo.installedFileName,
+  ]);
+
+  const modpackFileName = useMemo(() => {
+    if (!modpackFilePath) return null;
+    if (completedModpack?.assetName) return completedModpack.assetName;
+    const parts = modpackFilePath.split(/[\\/]/);
+    return parts[parts.length - 1] || modpackFilePath;
+  }, [modpackFilePath, completedModpack]);
+
+  const showLaunchButton = !isModpack && !isMinecraftNonExecutable;
   const prefLoader = repo.preferredLoader ?? "";
   const prefVersion = repo.preferredGameVersion ?? "";
   const includePrereleases = Boolean(repo.includePrereleases);
@@ -499,30 +553,57 @@ export function RepoDetail({
             {t("detail.openFolder")}
           </button>
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => onLaunchPort(repo)}
-            title={
-              repo.executablePath
-                ? t("detail.launchExecTitle", { path: repo.executablePath })
-                : t("detail.launchPickTitle")
-            }
-          >
-            <Play size={15} />
-            {t("detail.launchPort")}
-          </button>
-
-          {repo.executablePath && (
+          {isModpack ? (
             <button
               type="button"
-              className="btn btn-secondary btn-icon"
-              onClick={() => onConfigureExecutable(repo)}
-              title={t("detail.changeExecutable")}
-              aria-label={t("detail.changeExecutable")}
+              className="btn btn-primary"
+              disabled={!modpackFilePath || !onOpenDownloadedFile}
+              onClick={() => {
+                if (modpackFilePath && onOpenDownloadedFile) {
+                  onOpenDownloadedFile(modpackFilePath);
+                }
+              }}
+              title={
+                modpackFilePath && modpackFileName
+                  ? t("detail.openModpackTitle", { asset: modpackFileName })
+                  : t("detail.openModpackDisabledTitle")
+              }
             >
-              <SlidersHorizontal size={15} />
+              <ExternalLink size={15} />
+              {t("detail.openModpack")}
             </button>
+          ) : (
+            showLaunchButton && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => onLaunchPort(repo)}
+                  title={
+                    repo.executablePath
+                      ? t("detail.launchExecTitle", {
+                          path: repo.executablePath,
+                        })
+                      : t("detail.launchPickTitle")
+                  }
+                >
+                  <Play size={15} />
+                  {t("detail.launchPort")}
+                </button>
+
+                {repo.executablePath && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-icon"
+                    onClick={() => onConfigureExecutable(repo)}
+                    title={t("detail.changeExecutable")}
+                    aria-label={t("detail.changeExecutable")}
+                  >
+                    <SlidersHorizontal size={15} />
+                  </button>
+                )}
+              </>
+            )
           )}
 
           <button

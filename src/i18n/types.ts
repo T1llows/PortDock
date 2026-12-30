@@ -193,6 +193,9 @@ export interface TranslationSchema {
   "detail.launchPort": string;
   "detail.launchExecTitle": string;
   "detail.launchPickTitle": string;
+  "detail.openModpack": string;
+  "detail.openModpackTitle": string;
+  "detail.openModpackDisabledTitle": string;
   "detail.changeExecutable": string;
   "detail.checking": string;
   "detail.checkUpdates": string;

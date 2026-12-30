@@ -214,6 +214,10 @@ export const en: TranslationSchema = {
   "detail.launchPort": "Launch",
   "detail.launchExecTitle": "Launch {path}",
   "detail.launchPickTitle": "Select executable and launch",
+  "detail.openModpack": "Open modpack",
+  "detail.openModpackTitle": "Open {asset} with the associated launcher",
+  "detail.openModpackDisabledTitle":
+    "Download the modpack first to open it with your launcher",
   "detail.changeExecutable": "Change main executable",
   "detail.checking": "Checking...",
   "detail.checkUpdates": "Check updates",
@@ -716,7 +720,7 @@ export const en: TranslationSchema = {
   "explore.mcTypeShader": "Shaders",
   "explore.mcTypeResourcepack": "Resource Packs",
   "explore.mcTypePlugin": "Plugins",
-  "explore.idleTitle": "Find your next port or mod",
+  "explore.idleTitle": "Find your next app or mod",
   "explore.idleDesc":
     "Enter a query and press Enter or Search. Requests only run on submit to respect each API's rate limits.",
   "explore.emptyTitle": "No results",

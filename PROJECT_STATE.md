@@ -714,3 +714,25 @@ npm run tauri build
   - `cargo check --manifest-path src-tauri\Cargo.toml --all-targets` (VS 18 BuildTools): ✅ OK (`20.30s`, 0 warnings)
   - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
   - **Sin `git push`.**
+
+
+## 24. Botón de ejecución contextual y limpieza de textos heredados ("port/ports")
+
+- **Cabecera contextual en `src/components/RepoDetail.tsx`:**
+  - **Repositorios normales (GitHub, GitLab, Codeberg, Gitea):** botón primario actualizado de `"Ejecutar Port"` a **`"Ejecutar"`** (ES) / **`"Launch"`** (EN), conservando el selector de ejecutable (`SlidersHorizontal`) cuando ya hay uno configurado.
+  - **Modpacks (`projectType === "modpack"` o `.mrpack`):** botón primario **`"Abrir modpack"`** (ES) / **`"Open modpack"`** (EN) que abre el archivo `.mrpack`/`.zip` descargado con el launcher asociado (`onOpenDownloadedFile`); si aún no se ha descargado, se muestra deshabilitado con tooltip explicativo. Resuelve la ruta desde `completedModpack`, `activeDownload.savedFilePath` o `repo.installPath` + `repo.installedFileName`.
+  - **Mods (`.jar`), Shaders, Resource Packs, Datapacks y Plugins (Modrinth, CurseForge, Hangar):** oculta el botón de ejecutar y el selector de ejecutable, manteniendo el botón **"Abrir carpeta"** hacia su carpeta de destino.
+- **Limpieza i18n (`src/i18n/types.ts`, `src/i18n/es.ts`, `src/i18n/en.ts`):**
+  - Nuevas claves: `detail.openModpack`, `detail.openModpackTitle` y `detail.openModpackDisabledTitle`.
+  - Reemplazadas las menciones genéricas a `"port"`/`"ports"` en ambos idiomas (conservando siempre el nombre **PortDock**):
+    - `app.launchPortError`: `"No se pudo ejecutar la aplicación."`
+    - `detail.launchPort`: `"Ejecutar"` (ES) / `"Launch"` (EN)
+    - `detail.launchPickTitle`: `"Elegir ejecutable y ejecutar"`
+    - `downloadSetup.introAfter`: `"…elige dónde guardar tus descargas…"`
+    - `exec.introStrong`: `"Ejecutar"`
+    - `settings.downloadsDescBefore`: `"Carpeta base donde se extraerán las descargas…"`
+    - `explore.idleTitle`: `"Busca tu próxima app o mod"` (ES) / `"Find your next app or mod"` (EN)
+- **Verificación:**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.96s`)
+  - Búsqueda de `\bport\b|\bports\b` en `src/i18n/es.ts` y `src/i18n/en.ts`: ✅ 0 coincidencias
+  - **Sin `git push`.**
