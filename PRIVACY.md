@@ -1,34 +1,35 @@
 # Privacy Policy — PortDock
 
-**Effective Date:** December 24, 2026
+**Effective Date:** December 30, 2026  
+**Applies to:** PortDock v0.3.0 (Windows)
 
 PortDock is an independent, open-source desktop application designed to discover, monitor, verify, download, extract, back up, and launch releases from GitHub, GitLab, Codeberg, self-hosted Gitea/Forgejo instances, Modrinth, Hangar, and (optionally) CurseForge.
 
 ## Data Collection
 
-- **No telemetry or analytics:** PortDock does **not** collect, track, transmit, or sell personal data, usage statistics, crash dumps, or diagnostics.
-- **No developer-operated servers:** PortDock has no backend servers, user accounts, or cloud services operated by its developer.
+- **No telemetry, analytics, or ads:** PortDock does **not** collect, track, transmit, or sell personal data, usage statistics, crash dumps, or diagnostics, and contains no advertising.
+- **No user accounts or developer-operated servers:** PortDock has no user accounts, cloud sync, or backend servers operated by its developer.
 
 ## Network Requests
 
-PortDock only connects directly from your device to the third-party services you choose to use:
+PortDock only makes direct network requests from your device to the third-party services you choose to use:
 
-- **Tracked repositories & mod/plugin platforms:** Public APIs you explicitly add or follow (such as `api.github.com`, `gitlab.com`, `codeberg.org`, `api.modrinth.com`, `hangar.papermc.io`, `api.curseforge.com`, or your own self-hosted Gitea/Forgejo/GitLab instance) to check for releases, fetch release notes/READMEs, retrieve checksums, and download assets you select.
-- **Online Explore / Search:** When you run a search in **Explore**, your search query is sent directly to the platforms you select, and project icons/thumbnails are loaded from those platforms' official CDNs.
-- **Optional VirusTotal scanning (`api.virustotal.com`):** VirusTotal integration is 100% opt-in. Only when you explicitly configure your own VirusTotal API key and click **Scan** on a release asset does PortDock send that asset's public SHA-256 hash or direct download URL to VirusTotal's v3 API. PortDock does not automatically upload local files to VirusTotal.
+- **Tracked repositories & mod/plugin platforms:** Requests go directly to the APIs you configure or follow — **GitHub** (`api.github.com`), **GitLab** (`gitlab.com`), **Codeberg** (`codeberg.org`), self-hosted **Gitea / Forgejo / GitLab** instances, **Modrinth** (`api.modrinth.com`), **Hangar** (`hangar.papermc.io`), and **CurseForge** (`api.curseforge.com`, using your own API key) — to check for releases (using conditional `ETag` / `If-None-Match` caching), fetch release notes and READMEs, retrieve checksums, and download assets you select.
+- **Online Explore / Search:** When you run a search in **Explore**, your query is sent directly to the providers you select, and project icons or thumbnails are loaded from those platforms' official CDNs.
+- **Optional VirusTotal scanning (`api.virustotal.com`):** VirusTotal integration is completely opt-in. Only when you provide your own VirusTotal API key and explicitly trigger a scan on a release asset does PortDock send that asset's public SHA-256 hash or direct download URL to VirusTotal API v3 using the `x-apikey` header. PortDock never automatically uploads local files to VirusTotal.
 
-All third-party platforms and APIs are governed by their own privacy policies.
+All third-party services and APIs are governed by their own privacy policies.
 
-## Local Storage, Integrity Checks & Credentials
+## Local Storage, Security & Filesystem Access
 
-- **100% local storage:** All configuration, language and theme preferences, tracked projects, cached release/scan metadata, and optional credentials (GitHub, GitLab, Codeberg, custom host tokens, CurseForge API key, and VirusTotal API key) are stored **exclusively locally** on your device inside the operating system's standard application data directory (`portdock_state.json`).
-- **Strict credential isolation:** Optional tokens and API keys are sent **only** to their matching host API (for example, a VirusTotal API key is only sent to `api.virustotal.com`, and a GitHub token is only sent to `api.github.com`).
-- **Local integrity verification:** Optional `SHA-256` and `SHA-512` checksum verification is computed entirely locally on your device.
-- **Downloads:** Downloaded files are saved solely to the directories configured or selected by you (including optional custom or default mod/modpack directories).
+- **Local-only storage (`portdock_state.json`):** Tracked repositories, UI preferences (such as language, theme, and polling interval), optional personal access tokens and API keys (**GitHub**, **GitLab**, **Codeberg**, **CurseForge**, custom **Gitea / Forgejo / GitLab** hosts, and **VirusTotal**), and the **24-hour local VirusTotal scan cache** are stored exclusively on your device in the operating system's standard application data directory.
+- **Strict credential isolation:** Optional tokens and API keys are sent only to their matching host API (for example, a VirusTotal API key is sent only to `api.virustotal.com` via `x-apikey`, and a GitHub token is sent only to `api.github.com`). Tokens are redacted in application debug output.
+- **Local checksum verification:** Streaming **SHA-256** and **SHA-512** integrity checks are performed entirely on-device against API-provided digests or sidecar checksum files.
+- **Scoped filesystem access:** PortDock only accesses its application data directory and the download, extraction, backup, or mod folders you explicitly select or configure.
 
 ## Your Control
 
-You can remove any tracked project, clear saved tokens, API keys, or caches from **Settings**, or delete the local `portdock_state.json` file at any time. Uninstalling PortDock removes the application package.
+You can remove any tracked project, clear saved tokens, API keys, or caches from **Settings**, or delete `portdock_state.json` directly at any time. Uninstalling PortDock removes the application package.
 
 ## Third-Party Trademarks
 
@@ -36,8 +37,8 @@ PortDock is an independent open-source utility and is not affiliated with, endor
 
 ## Changes to This Policy
 
-Any future updates to this privacy policy will be published with an updated effective date.
+Any future updates to this privacy policy will be published in this repository with an updated effective date.
 
 ## Contact
 
-For privacy questions or reports, please open an issue in the PortDock source repository.
+For privacy questions or reports, please open an issue at [https://github.com/T1llows/PortDock](https://github.com/T1llows/PortDock).
