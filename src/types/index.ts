@@ -98,6 +98,7 @@ export interface AppSettings {
   backgroundCheckEnabled: boolean;
   checkIntervalMinutes: number;
   notificationsEnabled: boolean;
+  showHomeOnStart: boolean;
   appearance: AppearanceSettings;
   language: "es" | "en" | null;
   languageOnboardingCompleted: boolean;
@@ -187,6 +188,15 @@ export type OnlineSearchProvider =
   | "gitlab"
   | "codeberg";
 
+export type ExploreSortField =
+  | "relevance"
+  | "updated"
+  | "popularity"
+  | "downloads"
+  | "name";
+
+export type ExploreSortDirection = "desc" | "asc";
+
 export interface OnlineSearchResult {
   provider: OnlineSearchProvider | string;
   id: string;
@@ -201,6 +211,9 @@ export interface OnlineSearchResult {
   popularity_kind: "stars" | "downloads" | string;
   project_type: string | null;
   loaders: string[];
+  updated_at?: string | null;
+  downloads?: number | null;
+  stars?: number | null;
 }
 
 export interface OnlineSearchResponse {

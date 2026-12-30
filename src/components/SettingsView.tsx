@@ -18,6 +18,7 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  Home,
   Info,
   KeyRound,
   Palette,
@@ -438,6 +439,14 @@ export function SettingsView({
         title: t("settings.languageTitle"),
         description: t("settings.languageDesc"),
         keywords: t("settings.kw.language"),
+      },
+      {
+        id: "startup",
+        category: "general",
+        targetId: "setting-startup",
+        title: t("settings.showHomeOnStartTitle"),
+        description: t("settings.showHomeOnStartDesc"),
+        keywords: t("settings.kw.startup"),
       },
       {
         id: "downloads",
@@ -1192,6 +1201,21 @@ export function SettingsView({
                         </div>
                       </div>
                     </div>
+                  </div>
+
+                  <div id="setting-startup" className={cardClass("setting-startup")}>
+                    <div className="settings-card-title-row">
+                      <Home size={16} aria-hidden="true" />
+                      <h2>{t("settings.startupTitle")}</h2>
+                    </div>
+                    <SwitchRow
+                      title={t("settings.showHomeOnStartTitle")}
+                      description={t("settings.showHomeOnStartDesc")}
+                      checked={settings.showHomeOnStart ?? true}
+                      onChange={(checked) =>
+                        void patchSettings({ showHomeOnStart: checked })
+                      }
+                    />
                   </div>
 
                   <div id="setting-downloads" className={cardClass("setting-downloads")}>

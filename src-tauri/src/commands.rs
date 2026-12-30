@@ -781,6 +781,7 @@ pub fn save_settings(
         background_check_enabled: settings.background_check_enabled,
         check_interval_minutes: clamp_check_interval(settings.check_interval_minutes),
         notifications_enabled: settings.notifications_enabled,
+        show_home_on_start: settings.show_home_on_start,
         // Appearance is persisted only through `save_appearance`.
         appearance: AppearanceSettings::default(),
         language: normalize_language(settings.language.as_deref()),
@@ -1598,6 +1599,7 @@ pub async fn search_online_projects(
     providers: Vec<String>,
     mc_project_type: Option<String>,
     limit_per_provider: Option<u8>,
+    sort: Option<String>,
 ) -> Result<OnlineSearchResponse, String> {
     let trimmed_query = query.trim().to_string();
     let normalized_providers = search::normalize_providers(&providers);
@@ -1611,6 +1613,7 @@ pub async fn search_online_projects(
         &normalized_providers,
         mc_project_type.as_deref(),
         limit,
+        sort.as_deref(),
     );
 
     if let Ok(mut cache) = state.search_cache.lock() {
@@ -1637,6 +1640,7 @@ pub async fn search_online_projects(
         &normalized_providers,
         mc_project_type.as_deref(),
         limit,
+        sort.as_deref(),
         &tokens,
     )
     .await;

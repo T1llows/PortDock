@@ -18,6 +18,8 @@ export interface TranslationSchema {
   "common.getStarted": string;
 
   // Sidebar
+  "sidebar.homeTitle": string;
+  "sidebar.homeAria": string;
   "sidebar.pendingUpdatesOne": string;
   "sidebar.pendingUpdatesMany": string;
   "sidebar.searchPlaceholder": string;
@@ -44,6 +46,32 @@ export interface TranslationSchema {
   "welcome.title": string;
   "welcome.description": string;
   "welcome.addFirstRepo": string;
+  "welcome.explore": string;
+
+  // Home view
+  "home.statusChecking": string;
+  "home.statusAllUpToDate": string;
+  "home.statusUpdatesOne": string;
+  "home.statusUpdatesMany": string;
+  "home.actionCheckAll": string;
+  "home.actionChecking": string;
+  "home.actionExplore": string;
+  "home.actionAddRepo": string;
+  "home.kpiTrackedLabel": string;
+  "home.kpiUpdatesLabel": string;
+  "home.kpiUpdatesPending": string;
+  "home.kpiUpdatesUpToDate": string;
+  "home.kpiUpdatesNone": string;
+  "home.kpiLastCheckLabel": string;
+  "home.kpiLastCheckNever": string;
+  "home.kpiLastCheckJustNow": string;
+  "home.updatesTitle": string;
+  "home.updatesOpenAria": string;
+  "home.allUpToDateTitle": string;
+  "home.allUpToDateDesc": string;
+  "home.recentTitle": string;
+  "home.recentFallbackTitle": string;
+  "home.recentOpenAria": string;
 
   // Status bar
   "statusBar.trackedOne": string;
@@ -523,6 +551,10 @@ export interface TranslationSchema {
   "settings.aboutPrivacyDesc": string;
   "settings.aboutPrivacyLink": string;
   "settings.kw.language": string;
+  "settings.startupTitle": string;
+  "settings.showHomeOnStartTitle": string;
+  "settings.showHomeOnStartDesc": string;
+  "settings.kw.startup": string;
   "settings.kw.downloads": string;
   "settings.kw.onboarding": string;
   "settings.kw.appearance": string;
@@ -615,6 +647,24 @@ export interface TranslationSchema {
   "explore.addedToastTitle": string;
   "explore.addErrorTitle": string;
   "explore.searchError": string;
+  "explore.sortLabel": string;
+  "explore.sortRelevance": string;
+  "explore.sortUpdated": string;
+  "explore.sortPopularity": string;
+  "explore.sortDownloads": string;
+  "explore.sortName": string;
+  "explore.sortDirDesc": string;
+  "explore.sortDirAsc": string;
+  "explore.sortDirNameDesc": string;
+  "explore.sortDirNameAsc": string;
+  "explore.sortDirToggleAria": string;
+  "explore.updatedJustNow": string;
+  "explore.updatedTooltip": string;
+  "titlebar.home": string;
+  "titlebar.minimize": string;
+  "titlebar.maximize": string;
+  "titlebar.restore": string;
+  "titlebar.close": string;
 }
 
 export type TranslationKey = keyof TranslationSchema;

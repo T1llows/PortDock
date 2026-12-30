@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   ChevronRight,
   Compass,
+  Home,
   List,
   ListTree,
   Plus,
@@ -9,7 +10,6 @@ import {
   Search,
   Settings,
 } from "lucide-react";
-import portdockLogo from "../assets/portdock-icon.svg";
 import { useI18n } from "../i18n";
 import type { TrackedRepo } from "../types";
 import {
@@ -55,10 +55,12 @@ interface SidebarProps {
   repositories: TrackedRepo[];
   selectedId: string | null;
   searchQuery: string;
+  isHome: boolean;
   showExplore: boolean;
   showSettings: boolean;
   isCheckingAll: boolean;
   onSearchChange: (value: string) => void;
+  onOpenHome: () => void;
   onSelectRepo: (id: string) => void;
   onOpenExplore: () => void;
   onOpenAddModal: () => void;
@@ -70,10 +72,12 @@ export function Sidebar({
   repositories,
   selectedId,
   searchQuery,
+  isHome,
   showExplore,
   showSettings,
   isCheckingAll,
   onSearchChange,
+  onOpenHome,
   onSelectRepo,
   onOpenExplore,
   onOpenAddModal,
@@ -218,18 +222,17 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <div className="brand">
-          <img
-            src={portdockLogo}
-            alt="PortDock"
-            className="brand-logo"
-            width={28}
-            height={28}
-          />
-          <div className="brand-text">
-            <span className="brand-title">PortDock</span>
-          </div>
-        </div>
+        <button
+          type="button"
+          className={`sidebar-home-btn ${isHome ? "active" : ""}`}
+          onClick={onOpenHome}
+          title={t("sidebar.homeTitle")}
+          aria-label={t("sidebar.homeAria")}
+          aria-current={isHome ? "page" : undefined}
+        >
+          <Home size={14} aria-hidden="true" />
+          <span>{t("titlebar.home")}</span>
+        </button>
         {pendingCount > 0 && (
           <span
             className="pending-pill"

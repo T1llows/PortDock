@@ -19,6 +19,9 @@
         "minWidth": 900,
         "minHeight": 600,
         "visible": false,
+        "decorations": false,
+        "resizable": true,
+        "shadow": true,
         "backgroundColor": "#13151A"
       }
     ],

@@ -190,6 +190,22 @@
 /* ---------------------------------------------------------------------------
    2. Clases utilitarias de entrada (las usan los componentes TSX)
    --------------------------------------------------------------------------- */
+/* Entrada de la vista Inicio: fundido con 6px de desplazamiento */
+@keyframes home-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.home-view {
+  animation: home-enter var(--dur-slow) var(--ease-out) both;
+}
+
 .anim-rise {
   animation: rise-in var(--dur-slow) var(--ease-out) both;
 }
@@ -216,7 +232,14 @@
    --------------------------------------------------------------------------- */
 .btn,
 .btn-icon,
+.titlebar-brand,
+.titlebar-btn,
+.sidebar-home-btn,
+.brand-btn,
 .repo-item,
+.home-kpi-card,
+.home-update-row,
+.home-recent-card,
 .repo-group-header,
 .sidebar-group-toggle,
 .tab-btn,
@@ -240,6 +263,8 @@
 .mod-filters-toggle,
 .explore-chip,
 .explore-type-chip,
+.explore-sort-select,
+.explore-sort-dir-btn,
 .explore-search-clear,
 .explore-search-input-wrap input,
 .explore-add-btn {
@@ -258,6 +283,14 @@
 .explore-skeleton-box,
 .explore-skeleton-line {
   animation: pulse-opacity 1.5s ease-in-out infinite;
+}
+
+.explore-sort-dir-icon {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.explore-results-grid.anim-sort-update {
+  animation: fade-in var(--dur-base) var(--ease-out) both;
 }
 
 .anim-filter-update {

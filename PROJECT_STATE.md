@@ -633,3 +633,84 @@ npm run tauri build
   - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.96s`)
   - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
   - **Sin `git push`.**
+
+## 22. Pantalla de Inicio (Home) minimalista
+
+- **Navegación y arranque (`src/App.tsx`, `src/components/Sidebar.tsx`, `src-tauri/src/storage.rs`, `commands.rs`):**
+  - **Cold start:** al abrir la app con `showHomeOnStart` activado (por defecto `true`), inicia en la vista `home` sin auto-seleccionar el primer repositorio. Si el usuario desactiva la opción en Ajustes, abre en el último repositorio reciente (o el primero si no hay historial).
+  - **Logo interactivo:** la cabecera **PortDock** en la parte superior de la sidebar es ahora un botón (`.brand-btn`) con hover sutil y estado activo discreto para volver a **Inicio** en cualquier momento.
+  - **System Tray:** restaurar la ventana desde segundo plano conserva la vista activa porque `bootstrap()` solo corre en montaje inicial.
+  - **Proyectos recientes:** lista de hasta 8 IDs recientes persistida en `localStorage` (`"portdock:recent-repos"`), mostrando hasta 4 tarjetas en Inicio (y limpiando automáticamente los IDs al eliminar un repositorio).
+  - **Ajuste persistente `showHomeOnStart` (`show_home_on_start` en Rust):** añadido en `AppSettings` con `#[serde(default = "default_true")]`, redactado/registrado en `fmt::Debug` y persistido en `save_settings`. Expuesto en *Ajustes → General* (`#setting-startup`) con switch **"Mostrar pantalla de inicio al abrir"** / **"Show Home screen on startup"**.
+- **Vista `HomeView.tsx` (`src/components/HomeView.tsx`):**
+  - Contenedor centrado (`max-width: 980px; margin: 0 auto`) con el lenguaje visual Carbon/Linear de PortDock.
+  - **Cabecera tranquila:** icono monocromático `P` (`42×42`), título `PortDock`, una línea de estado general (`"Todo al día"` / `"Comprobando actualizaciones..."` / `"{count} actualizaciones disponibles"`) y fila de **3 acciones rápidas**: *Comprobar todo* (con spinner), *Explorar* y *+ Agregar repositorio*.
+  - **3 tarjetas KPI compactas** (grid de 3 columnas que colapsa a 1 en pantallas `< 760px`): *Proyectos seguidos* (con desglose sutil de plataformas), *Actualizaciones* (acento ámbar si hay pendientes, check verde `"Al día"` si es `0`) y *Última comprobación* (tiempo relativo con `Intl.RelativeTimeFormat` y fecha completa en tooltip).
+  - **Bloque principal inteligente:** si hay actualizaciones pendientes, muestra lista compacta (`Nombre`, badge de plataforma, `vActual → vNueva`) donde hacer clic abre directo el proyecto en su pestaña de descargas; si todo está al día, muestra estado calmado con icono de check verde.
+  - **Accesos recientes:** fila/grid discreto de hasta 4 proyectos recientes (con fallback a los últimos revisados) para entrar en 1 clic. Con `0` repositorios conserva el estado de bienvenida existente con `+ Agregar tu primer repositorio` y `Explorar`.
+- **Estilos, animaciones e i18n (`src/styles/app.css`, `src/styles/animations.css`, `src/i18n/types.ts`, `es.ts`, `en.ts`):**
+  - Entrada suave `home-enter` (`fade` + `translateY(6px)`, `180ms`) y transiciones discretas de hover respetando `.app-paused` y `prefers-reduced-motion`.
+  - Todas las claves nuevas (`sidebar.home*`, `welcome.explore`, `home.*`, `settings.startup*`, `settings.showHomeOnStart*`, `settings.kw.startup`) añadidas en `es.ts` y `en.ts` cumpliendo `TranslationSchema`.
+  - `flex-wrap: wrap`, `min-width: 0` y truncado con ellipsis en nombres y versiones para evitar desbordes horizontales. `0` colores hex literales fuera de `theme.css`.
+- **Verificación:**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`5.25s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (MSVC VS 18 BuildTools): ✅ OK (`17.69s`)
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **82 passed, 0 failed**
+  - **Sin `git push`.**
+
+### Fix: parseo defensivo en búsqueda online (`src-tauri/src/search.rs`)
+
+- **Hangar (`parse_hangar_value`):** parseo con `serde_json::Value` verificando `response.status().is_success()` antes de leer el body y enviando `Accept: application/json` + `User-Agent: MOD_USER_AGENT`. Soporta `supportedPlatforms` tanto como **objeto/mapa** (`{ "PAPER": [...], "VELOCITY": [...] }`) como **array de strings**, `null` o ausente, además de tolerar campos `null`/faltantes en `result`, `name`, `namespace.owner`, `namespace.slug`, `description`, `avatarUrl`, `stats.downloads` y `stats.stars`.
+- **GitHub, Modrinth y CurseForge:** todos los DTOs de búsqueda (`GitHubSearchResponse`/`GitHubRepoItem`/`GitHubOwner`, `ModrinthSearchResponse`/`ModrinthHit`, `CurseForgeSearchResponse`/`CurseForgeModItem`/etc.) actualizados a `#[serde(default)]` + `Option<...>` para tolerar `null` explícitos o campos ausentes sin errores de decodificación.
+- **Verificación:** `cargo check --manifest-path src-tauri\Cargo.toml --all-targets` ✅ OK (`6.06s`, 0 warnings), `cargo test --manifest-path src-tauri\Cargo.toml --lib search::tests` ✅ **11 passed, 0 failed** (incluye tests para `supportedPlatforms` como objeto/array y campos `null` en los 4 proveedores). **Sin `git push`.**
+
+### Ordenamiento completo en la vista Explorar (backend + frontend)
+
+- **Backend Rust (`src-tauri/src/search.rs`, `src-tauri/src/commands.rs`):**
+  - `OnlineSearchResult` extendido con `updated_at: Option<String>`, `downloads: Option<u64>` y `stars: Option<u64>` (`#[serde(default)]`) extraídos de forma 100% defensiva en todos los proveedores:
+    - **GitHub:** `pushed_at` (fallback `updated_at`), `downloads: None`, `stars: stargazers_count`.
+    - **Modrinth:** `date_modified`, `downloads`, `stars: follows`.
+    - **Hangar:** `lastUpdated`, `stats.downloads`, `stats.stars` (vía `value_as_opt_u64`).
+    - **CurseForge:** `dateModified`, `downloadCount`, `thumbsUpCount`.
+    - **GitLab:** `last_activity_at`, `downloads: None`, `stars: star_count` (ahora `Option<u64>`).
+    - **Codeberg:** `updated_at`, `downloads: None`, `stars: stars_count` (ahora `Option<u64>`).
+  - `normalize_sort(Option<&str>)` añadido y propagado a `SearchCacheKey`, `execute_online_search`, `search_single_provider` y al comando Tauri `search_online_projects(..., sort: Option<String>)` para alinear el orden inicial con cada API (`updated`, `popularity`, `downloads`, `name`, manteniendo relevancia por defecto).
+- **Frontend — Controles, ordenamiento instantáneo, metadatos y persistencia (`src/components/ExploreView.tsx`, `src/types/index.ts`, `src/api/tauri.ts`):**
+  - Nuevos tipos `ExploreSortField` y `ExploreSortDirection` y campos opcionales `updated_at`/`downloads`/`stars` en `OnlineSearchResult`.
+  - Barra `.explore-sort-row` junto a Fuentes/Tipo con selector **Ordenar por / Sort by** (`relevance`, `updated`, `popularity`, `downloads`, `name`) y botón toggle de dirección (`ArrowDown` con rotación suave `180deg`) y tooltips traducidos (`Mayor a menor` / `Menor a mayor`, `A → Z` / `Z → A`).
+  - Reordenamiento **instantáneo en cliente** mediante `useMemo` sin volver a consultar las APIs (protegiendo rate-limits). Los elementos sin dato para el criterio elegido (`null`) quedan siempre al final independientemente de la dirección.
+  - Persistencia en `localStorage` (`"portdock:explore-sort-field"` y `"portdock:explore-sort-dir"`).
+  - Metadato discreto de fecha relativa de última actualización (`Intl.RelativeTimeFormat` con tooltip de fecha completa) en cada tarjeta de resultado, más pill de estrellas cuando se ordena por popularidad en proveedores basados en descargas.
+- **Estilos, animaciones e i18n (`src/styles/app.css`, `src/styles/animations.css`, `src/i18n/types.ts`, `es.ts`, `en.ts`):**
+  - Rotación suave de `.explore-sort-dir-icon` (`180deg`) y transición `anim-sort-update` al reordenar (respetando `.app-paused` y `prefers-reduced-motion`).
+  - `flex-wrap: wrap`, `min-width: 0` y `white-space: nowrap` en los nuevos controles; `0` colores hex literales fuera de `theme.css`.
+  - Claves `explore.sort*` y `explore.updated*` añadidas en `es.ts` y `en.ts` cumpliendo `TranslationSchema`.
+- **Verificación:**
+  - `cargo check --manifest-path src-tauri\Cargo.toml --all-targets` (VS 18 BuildTools): ✅ OK (`15.14s`, 0 warnings)
+  - `cargo test --manifest-path src-tauri\Cargo.toml --lib search::tests`: ✅ **12 passed, 0 failed** (incluye `normalizes_sort_options`, extracción de `updated_at`/`downloads`/`stars` y cache key con `sort`)
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.60s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - **Sin `git push`.**
+
+## 23. Barra de título integrada personalizada (estilo Antigravity / Linear)
+
+- **Configuración Tauri v2 (`src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json`):**
+  - Ventana principal configurada con `"decorations": false`, `"resizable": true` y `"shadow": true` para eliminar la barra nativa blanca de Windows conservando bordes y sombra de Windows 11.
+  - Permisos agregados en `capabilities/default.json`: `core:window:allow-start-dragging`, `core:window:allow-minimize`, `core:window:allow-toggle-maximize`, `core:window:allow-close` y `core:window:allow-is-maximized`.
+- **Componente `TitleBar` (`src/components/TitleBar.tsx`):**
+  - Barra fija de `36px` estilizada con los tokens dinámicos de `src/styles/theme.css` (`--bg-sidebar`, `--border`, `--text-*`, `--bg-hover`, `--color-danger`), adaptándose automáticamente a Carbon, Neon/Vice, Emerald, Slate o colores personalizados.
+  - Zona arrastrable (`data-tauri-drag-region`) en el área libre con soporte nativo de doble clic para maximizar/restaurar.
+  - **Izquierda:** botón compacto con icono monocromático `P` (`16×16`) + `PortDock` para volver a Inicio.
+  - **Centro:** breadcrumb discreto `PortDock / <vista o repositorio>` con `text-overflow: ellipsis` y `pointer-events: none` para no bloquear el arrastre.
+  - **Derecha:** controles SVG nítidos para Minimizar, Maximizar/Restaurar (icono dinámico sincronizado vía `isMaximized()` + `onResized`) y Cerrar (hover rojo suave). El botón Cerrar invoca `getCurrentWindow().close()` para seguir disparando `CloseRequested` en Rust y respetar la opción de minimizar al System Tray.
+- **Layout, Sidebar e i18n (`src/App.tsx`, `src/components/Sidebar.tsx`, `src/styles/app.css`, `src/styles/animations.css`, `src/i18n/*`):**
+  - Estructura raíz `.app-root` (`display: flex; flex-direction: column; height: 100vh; overflow: hidden;`) con `TitleBar` fija arriba y `.app-shell` (`flex: 1; min-height: 0;`) para evitar scroll externo.
+  - Encabezado superior de `Sidebar.tsx` simplificado a un botón compacto **Inicio** (evitando duplicar el branding `PortDock` ya presente en la `TitleBar`).
+  - Claves `titlebar.home`, `titlebar.minimize`, `titlebar.maximize`, `titlebar.restore` y `titlebar.close` añadidas en `es.ts` y `en.ts`.
+  - Transiciones suaves en `.titlebar-brand`, `.titlebar-btn` y `.sidebar-home-btn` respetando `.app-paused` y `prefers-reduced-motion`.
+- **Verificación:**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`5.24s`)
+  - `cargo check --manifest-path src-tauri\Cargo.toml --all-targets` (VS 18 BuildTools): ✅ OK (`20.30s`, 0 warnings)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - **Sin `git push`.**

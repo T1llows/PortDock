@@ -64,6 +64,12 @@ pub struct OnlineSearchResult {
     pub popularity_kind: String,
     pub project_type: Option<String>,
     pub loaders: Vec<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub downloads: Option<u64>,
+    #[serde(default)]
+    pub stars: Option<u64>,
 }
 
 /// Aggregated response from parallel online project searches.
@@ -104,6 +110,7 @@ pub struct SearchCacheKey {
     pub providers: Vec<String>,
     pub mc_project_type: Option<String>,
     pub limit_per_provider: u8,
+    pub sort: Option<String>,
 }
 
 impl SearchCacheKey {
@@ -112,6 +119,7 @@ impl SearchCacheKey {
         providers: &[String],
         mc_project_type: Option<&str>,
         limit_per_provider: u8,
+        sort: Option<&str>,
     ) -> Self {
         let mut sorted_providers = normalize_providers(providers);
         sorted_providers.sort();
@@ -120,6 +128,7 @@ impl SearchCacheKey {
             providers: sorted_providers,
             mc_project_type: normalize_mc_project_type(mc_project_type),
             limit_per_provider: clamp_limit(Some(limit_per_provider)),
+            sort: normalize_sort(sort),
         }
     }
 }
@@ -204,6 +213,16 @@ pub fn normalize_mc_project_type(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.to_ascii_lowercase())
+}
+
+pub fn normalize_sort(raw: Option<&str>) -> Option<String> {
+    match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("updated") => Some("updated".to_string()),
+        Some("popularity") | Some("stars") => Some("popularity".to_string()),
+        Some("downloads") => Some("downloads".to_string()),
+        Some("name") => Some("name".to_string()),
+        _ => None,
+    }
 }
 
 fn normalize_provider_name(raw: &str) -> String {
@@ -293,11 +312,13 @@ pub async fn execute_online_search(
     providers: &[String],
     mc_project_type: Option<&str>,
     limit_per_provider: u8,
+    sort: Option<&str>,
     tokens: &SearchTokens,
 ) -> OnlineSearchResponse {
     let query = query.trim();
     let normalized_providers = normalize_providers(providers);
     let normalized_type = normalize_mc_project_type(mc_project_type);
+    let normalized_sort = normalize_sort(sort);
     let limit = clamp_limit(Some(limit_per_provider));
 
     if query.is_empty() || normalized_providers.is_empty() {
@@ -313,6 +334,7 @@ pub async fn execute_online_search(
         let client = client.clone();
         let query = query.to_string();
         let mc_type = normalized_type.clone();
+        let sort = normalized_sort.clone();
         let tokens = tokens.clone();
         async move {
             let fut = search_single_provider(
@@ -321,6 +343,7 @@ pub async fn execute_online_search(
                 &query,
                 mc_type.as_deref(),
                 limit,
+                sort.as_deref(),
                 &tokens,
             );
             let outcome = tokio::time::timeout(Duration::from_secs(SEARCH_TIMEOUT_SECS), fut).await;
@@ -351,24 +374,26 @@ async fn search_single_provider(
     query: &str,
     mc_project_type: Option<&str>,
     limit: u8,
+    sort: Option<&str>,
     tokens: &SearchTokens,
 ) -> Result<Vec<OnlineSearchResult>, String> {
     match provider {
-        "github" => search_github(client, query, limit, tokens.github.as_deref()).await,
-        "modrinth" => search_modrinth(client, query, mc_project_type, limit).await,
-        "hangar" => search_hangar(client, query, limit).await,
+        "github" => search_github(client, query, limit, sort, tokens.github.as_deref()).await,
+        "modrinth" => search_modrinth(client, query, mc_project_type, limit, sort).await,
+        "hangar" => search_hangar(client, query, limit, sort).await,
         "curseforge" => {
             search_curseforge(
                 client,
                 query,
                 mc_project_type,
                 limit,
+                sort,
                 tokens.curseforge.as_deref(),
             )
             .await
         }
-        "gitlab" => search_gitlab(client, query, limit, tokens.gitlab.as_deref()).await,
-        "codeberg" => search_codeberg(client, query, limit, tokens.codeberg.as_deref()).await,
+        "gitlab" => search_gitlab(client, query, limit, sort, tokens.gitlab.as_deref()).await,
+        "codeberg" => search_codeberg(client, query, limit, sort, tokens.codeberg.as_deref()).await,
         other => Err(format!("UnsupportedProvider: {other}")),
     }
 }
@@ -377,12 +402,20 @@ async fn search_github(
     client: &Client,
     query: &str,
     limit: u8,
+    sort: Option<&str>,
     token: Option<&str>,
 ) -> Result<Vec<OnlineSearchResult>, String> {
     let limit_str = limit.to_string();
+    let mut params = vec![("q", query), ("per_page", &limit_str)];
+    match sort {
+        Some("updated") => params.push(("sort", "updated")),
+        Some("popularity") => params.push(("sort", "stars")),
+        _ => {}
+    }
+
     let mut req = client
         .get(GITHUB_SEARCH_API)
-        .query(&[("q", query), ("sort", "stars"), ("per_page", &limit_str)])
+        .query(&params)
         .header(USER_AGENT, MOD_USER_AGENT)
         .header(ACCEPT, "application/vnd.github+json")
         .header("X-GitHub-Api-Version", GITHUB_API_VERSION);
@@ -405,11 +438,18 @@ async fn search_modrinth(
     query: &str,
     mc_project_type: Option<&str>,
     limit: u8,
+    sort: Option<&str>,
 ) -> Result<Vec<OnlineSearchResult>, String> {
     let limit_str = limit.to_string();
     let mut params = vec![("query", query.to_string()), ("limit", limit_str)];
     if let Some(project_type) = mc_project_type.filter(|t| !t.is_empty()) {
         params.push(("facets", format!("[[\"project_type:{project_type}\"]]")));
+    }
+    match sort {
+        Some("updated") => params.push(("index", "updated".to_string())),
+        Some("popularity") => params.push(("index", "follows".to_string())),
+        Some("downloads") => params.push(("index", "downloads".to_string())),
+        _ => {}
     }
 
     let resp = client
@@ -433,11 +473,20 @@ async fn search_hangar(
     client: &Client,
     query: &str,
     limit: u8,
+    sort: Option<&str>,
 ) -> Result<Vec<OnlineSearchResult>, String> {
     let limit_str = limit.to_string();
+    let mut params = vec![("q", query), ("limit", &limit_str)];
+    match sort {
+        Some("updated") => params.push(("sort", "-updated")),
+        Some("popularity") => params.push(("sort", "-stars")),
+        Some("downloads") => params.push(("sort", "-downloads")),
+        _ => {}
+    }
+
     let resp = client
         .get(HANGAR_SEARCH_API)
-        .query(&[("q", query), ("limit", &limit_str)])
+        .query(&params)
         .header(USER_AGENT, MOD_USER_AGENT)
         .header(ACCEPT, "application/json")
         .send()
@@ -448,8 +497,11 @@ async fn search_hangar(
         return Err(format_http_error("hangar", resp.status()));
     }
 
-    let payload: HangarSearchResponse = resp.json().await.map_err(|e| e.to_string())?;
-    Ok(map_hangar_results(payload))
+    let payload: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("hangar: {e}"))?;
+    Ok(parse_hangar_value(&payload))
 }
 
 async fn search_curseforge(
@@ -457,6 +509,7 @@ async fn search_curseforge(
     query: &str,
     mc_project_type: Option<&str>,
     limit: u8,
+    sort: Option<&str>,
     api_key: Option<&str>,
 ) -> Result<Vec<OnlineSearchResult>, String> {
     let Some(key) = clean_token(api_key) else {
@@ -471,6 +524,25 @@ async fn search_curseforge(
     ];
     if let Some(class_id) = mc_project_type.and_then(curseforge_class_id_for_type) {
         params.push(("classId", class_id.to_string()));
+    }
+    match sort {
+        Some("updated") => {
+            params.push(("sortField", "3".to_string()));
+            params.push(("sortOrder", "desc".to_string()));
+        }
+        Some("popularity") => {
+            params.push(("sortField", "2".to_string()));
+            params.push(("sortOrder", "desc".to_string()));
+        }
+        Some("downloads") => {
+            params.push(("sortField", "6".to_string()));
+            params.push(("sortOrder", "desc".to_string()));
+        }
+        Some("name") => {
+            params.push(("sortField", "4".to_string()));
+            params.push(("sortOrder", "asc".to_string()));
+        }
+        _ => {}
     }
 
     let resp = client
@@ -495,18 +567,34 @@ async fn search_gitlab(
     client: &Client,
     query: &str,
     limit: u8,
+    sort: Option<&str>,
     token: Option<&str>,
 ) -> Result<Vec<OnlineSearchResult>, String> {
     let limit_str = limit.to_string();
+    let mut params = vec![
+        ("search", query),
+        ("per_page", &limit_str),
+        ("simple", "true"),
+    ];
+    match sort {
+        Some("updated") => {
+            params.push(("order_by", "last_activity_at"));
+            params.push(("sort", "desc"));
+        }
+        Some("popularity") => {
+            params.push(("order_by", "star_count"));
+            params.push(("sort", "desc"));
+        }
+        Some("name") => {
+            params.push(("order_by", "name"));
+            params.push(("sort", "asc"));
+        }
+        _ => {}
+    }
+
     let mut req = client
         .get(GITLAB_SEARCH_API)
-        .query(&[
-            ("search", query),
-            ("order_by", "star_count"),
-            ("sort", "desc"),
-            ("per_page", &limit_str),
-            ("simple", "true"),
-        ])
+        .query(&params)
         .header(USER_AGENT, MOD_USER_AGENT)
         .header(ACCEPT, "application/json");
 
@@ -527,17 +615,30 @@ async fn search_codeberg(
     client: &Client,
     query: &str,
     limit: u8,
+    sort: Option<&str>,
     token: Option<&str>,
 ) -> Result<Vec<OnlineSearchResult>, String> {
     let limit_str = limit.to_string();
+    let mut params = vec![("q", query), ("limit", &limit_str)];
+    match sort {
+        Some("updated") => {
+            params.push(("sort", "updated"));
+            params.push(("order", "desc"));
+        }
+        Some("popularity") => {
+            params.push(("sort", "stars"));
+            params.push(("order", "desc"));
+        }
+        Some("name") => {
+            params.push(("sort", "alpha"));
+            params.push(("order", "asc"));
+        }
+        _ => {}
+    }
+
     let mut req = client
         .get(CODEBERG_SEARCH_API)
-        .query(&[
-            ("q", query),
-            ("sort", "stars"),
-            ("order", "desc"),
-            ("limit", &limit_str),
-        ])
+        .query(&params)
         .header(USER_AGENT, MOD_USER_AGENT)
         .header(ACCEPT, "application/json");
 
@@ -558,29 +659,38 @@ async fn search_codeberg(
 // Provider DTOs & Mappers
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct GitHubSearchResponse {
     #[serde(default)]
-    items: Vec<GitHubRepoItem>,
+    items: Option<Vec<GitHubRepoItem>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct GitHubRepoItem {
-    full_name: String,
-    name: String,
-    owner: GitHubOwner,
+    #[serde(default)]
+    full_name: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    owner: Option<GitHubOwner>,
     #[serde(default)]
     description: Option<String>,
-    html_url: String,
+    #[serde(default)]
+    html_url: Option<String>,
     #[serde(default)]
     language: Option<String>,
     #[serde(default)]
-    stargazers_count: u64,
+    stargazers_count: Option<u64>,
+    #[serde(default)]
+    pushed_at: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct GitHubOwner {
-    login: String,
+    #[serde(default)]
+    login: Option<String>,
     #[serde(default)]
     avatar_url: Option<String>,
 }
@@ -588,66 +698,106 @@ struct GitHubOwner {
 fn map_github_results(payload: GitHubSearchResponse) -> Vec<OnlineSearchResult> {
     payload
         .items
+        .unwrap_or_default()
         .into_iter()
-        .map(|item| OnlineSearchResult {
-            provider: "github".to_string(),
-            id: item.full_name,
-            title: item.name,
-            author: item.owner.login,
-            description: truncate_description(item.description.as_deref()),
-            url: item.html_url,
-            icon_url: item.owner.avatar_url.filter(|u| !u.trim().is_empty()),
-            banner_url: None,
-            language: item.language.filter(|l| !l.trim().is_empty()),
-            popularity: item.stargazers_count,
-            popularity_kind: "stars".to_string(),
-            project_type: Some("repo".to_string()),
-            loaders: Vec::new(),
+        .filter_map(|item| {
+            let full_name = item.full_name.filter(|s| !s.trim().is_empty())?;
+            let title = item
+                .name
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| full_name.clone());
+            let (author, icon_url) = match item.owner {
+                Some(owner) => (
+                    owner.login.unwrap_or_default(),
+                    owner.avatar_url.filter(|u| !u.trim().is_empty()),
+                ),
+                None => (String::new(), None),
+            };
+            let url = item
+                .html_url
+                .filter(|u| !u.trim().is_empty())
+                .unwrap_or_else(|| format!("https://github.com/{full_name}"));
+            let updated_at = item
+                .pushed_at
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| item.updated_at.filter(|s| !s.trim().is_empty()));
+            Some(OnlineSearchResult {
+                provider: "github".to_string(),
+                id: full_name,
+                title,
+                author,
+                description: truncate_description(item.description.as_deref()),
+                url,
+                icon_url,
+                banner_url: None,
+                language: item.language.filter(|l| !l.trim().is_empty()),
+                popularity: item.stargazers_count.unwrap_or(0),
+                popularity_kind: "stars".to_string(),
+                project_type: Some("repo".to_string()),
+                loaders: Vec::new(),
+                updated_at,
+                downloads: None,
+                stars: item.stargazers_count,
+            })
         })
         .collect()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct ModrinthSearchResponse {
     #[serde(default)]
-    hits: Vec<ModrinthHit>,
+    hits: Option<Vec<ModrinthHit>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct ModrinthHit {
     #[serde(default)]
-    project_id: String,
+    project_id: Option<String>,
     #[serde(default)]
-    slug: String,
-    title: String,
+    slug: Option<String>,
     #[serde(default)]
-    author: String,
+    title: Option<String>,
+    #[serde(default)]
+    author: Option<String>,
     #[serde(default)]
     description: Option<String>,
     #[serde(default)]
     project_type: Option<String>,
     #[serde(default)]
-    downloads: u64,
+    downloads: Option<u64>,
+    #[serde(default)]
+    follows: Option<u64>,
+    #[serde(default)]
+    date_modified: Option<String>,
     #[serde(default)]
     icon_url: Option<String>,
     #[serde(default)]
     featured_gallery: Option<String>,
     #[serde(default)]
-    categories: Vec<String>,
+    categories: Option<Vec<String>>,
     #[serde(default)]
-    display_categories: Vec<String>,
+    display_categories: Option<Vec<String>>,
 }
 
 fn map_modrinth_results(payload: ModrinthSearchResponse) -> Vec<OnlineSearchResult> {
     payload
         .hits
+        .unwrap_or_default()
         .into_iter()
-        .map(|hit| {
-            let id = if !hit.slug.trim().is_empty() {
-                hit.slug
+        .filter_map(|hit| {
+            let slug = hit.slug.unwrap_or_default();
+            let project_id = hit.project_id.unwrap_or_default();
+            let id = if !slug.trim().is_empty() {
+                slug
+            } else if !project_id.trim().is_empty() {
+                project_id
             } else {
-                hit.project_id
+                return None;
             };
+            let title = hit
+                .title
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| id.clone());
             let project_type = hit
                 .project_type
                 .map(|t| t.trim().to_ascii_lowercase())
@@ -656,140 +806,199 @@ fn map_modrinth_results(payload: ModrinthSearchResponse) -> Vec<OnlineSearchResu
             let url = format!("https://modrinth.com/{path_segment}/{id}");
 
             let mut loaders = BTreeSet::new();
-            for cat in hit.categories.into_iter().chain(hit.display_categories) {
+            for cat in hit
+                .categories
+                .unwrap_or_default()
+                .into_iter()
+                .chain(hit.display_categories.unwrap_or_default())
+            {
                 let lower = cat.trim().to_ascii_lowercase();
                 if KNOWN_MODRINTH_LOADERS.contains(&lower.as_str()) {
                     loaders.insert(lower);
                 }
             }
 
-            OnlineSearchResult {
+            Some(OnlineSearchResult {
                 provider: "modrinth".to_string(),
                 id,
-                title: hit.title,
-                author: hit.author,
+                title,
+                author: hit.author.unwrap_or_default(),
                 description: truncate_description(hit.description.as_deref()),
                 url,
                 icon_url: hit.icon_url.filter(|u| !u.trim().is_empty()),
                 banner_url: hit.featured_gallery.filter(|u| !u.trim().is_empty()),
                 language: None,
-                popularity: hit.downloads,
+                popularity: hit.downloads.unwrap_or(0),
                 popularity_kind: "downloads".to_string(),
                 project_type,
                 loaders: loaders.into_iter().collect(),
-            }
+                updated_at: hit.date_modified.filter(|s| !s.trim().is_empty()),
+                downloads: hit.downloads,
+                stars: hit.follows,
+            })
         })
         .collect()
 }
 
-#[derive(Debug, Deserialize)]
-struct HangarSearchResponse {
-    #[serde(default)]
-    result: Vec<HangarProjectItem>,
+fn value_as_opt_u64(val: Option<&serde_json::Value>) -> Option<u64> {
+    let v = val?;
+    if let Some(n) = v.as_u64() {
+        return Some(n);
+    }
+    if let Some(f) = v.as_f64() {
+        if f.is_finite() && f >= 0.0 {
+            return Some(f as u64);
+        }
+    }
+    None
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HangarProjectItem {
-    name: String,
-    namespace: HangarNamespace,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    avatar_url: Option<String>,
-    #[serde(default)]
-    stats: HangarStats,
-    #[serde(default)]
-    supported_platforms: Vec<String>,
+fn value_as_non_empty_string(val: Option<&serde_json::Value>) -> Option<String> {
+    val.and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
 }
 
-#[derive(Debug, Deserialize)]
-struct HangarNamespace {
-    owner: String,
-    slug: String,
+fn parse_hangar_platforms(val: Option<&serde_json::Value>) -> Vec<String> {
+    let mut loaders = BTreeSet::new();
+    match val {
+        Some(serde_json::Value::Array(items)) => {
+            for item in items {
+                if let Some(s) = item.as_str() {
+                    let lower = s.trim().to_ascii_lowercase();
+                    if !lower.is_empty() {
+                        loaders.insert(lower);
+                    }
+                }
+            }
+        }
+        Some(serde_json::Value::Object(map)) => {
+            for key in map.keys() {
+                let lower = key.trim().to_ascii_lowercase();
+                if !lower.is_empty() {
+                    loaders.insert(lower);
+                }
+            }
+        }
+        _ => {}
+    }
+    loaders.into_iter().collect()
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct HangarStats {
-    #[serde(default)]
-    downloads: u64,
-}
+fn parse_hangar_value(payload: &serde_json::Value) -> Vec<OnlineSearchResult> {
+    let Some(items) = payload.get("result").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
 
-fn map_hangar_results(payload: HangarSearchResponse) -> Vec<OnlineSearchResult> {
-    payload
-        .result
-        .into_iter()
-        .map(|item| {
-            let id = format!("{}/{}", item.namespace.owner, item.namespace.slug);
+    items
+        .iter()
+        .filter_map(|item| {
+            let namespace = item.get("namespace");
+            let owner =
+                value_as_non_empty_string(namespace.and_then(|n| n.get("owner"))).unwrap_or_default();
+            let slug =
+                value_as_non_empty_string(namespace.and_then(|n| n.get("slug"))).unwrap_or_default();
+
+            if owner.is_empty() && slug.is_empty() {
+                return None;
+            }
+
+            let id = if !owner.is_empty() && !slug.is_empty() {
+                format!("{owner}/{slug}")
+            } else if !slug.is_empty() {
+                slug.clone()
+            } else {
+                owner.clone()
+            };
+
+            let title = value_as_non_empty_string(item.get("name")).unwrap_or_else(|| {
+                if !slug.is_empty() {
+                    slug.clone()
+                } else {
+                    id.clone()
+                }
+            });
             let url = format!("https://hangar.papermc.io/{id}");
-            let loaders = item
-                .supported_platforms
-                .into_iter()
-                .map(|p| p.trim().to_ascii_lowercase())
-                .filter(|p| !p.is_empty())
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect();
+            let description =
+                truncate_description(item.get("description").and_then(|v| v.as_str()));
+            let icon_url = value_as_non_empty_string(item.get("avatarUrl"));
 
-            OnlineSearchResult {
+            let stats = item.get("stats");
+            let downloads = value_as_opt_u64(stats.and_then(|s| s.get("downloads")));
+            let stars = value_as_opt_u64(stats.and_then(|s| s.get("stars")));
+            let updated_at = value_as_non_empty_string(item.get("lastUpdated"));
+            let loaders = parse_hangar_platforms(item.get("supportedPlatforms"));
+
+            Some(OnlineSearchResult {
                 provider: "hangar".to_string(),
                 id,
-                title: item.name,
-                author: item.namespace.owner,
-                description: truncate_description(item.description.as_deref()),
+                title,
+                author: owner,
+                description,
                 url,
-                icon_url: item.avatar_url.filter(|u| !u.trim().is_empty()),
+                icon_url,
                 banner_url: None,
                 language: None,
-                popularity: item.stats.downloads,
+                popularity: downloads.unwrap_or(0),
                 popularity_kind: "downloads".to_string(),
                 project_type: Some("plugin".to_string()),
                 loaders,
-            }
+                updated_at,
+                downloads,
+                stars,
+            })
         })
         .collect()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct CurseForgeSearchResponse {
     #[serde(default)]
-    data: Vec<CurseForgeModItem>,
+    data: Option<Vec<CurseForgeModItem>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CurseForgeModItem {
-    id: u64,
-    name: String,
+    #[serde(default)]
+    id: Option<u64>,
+    #[serde(default)]
+    name: Option<String>,
     #[serde(default)]
     summary: Option<String>,
     #[serde(default)]
     class_id: Option<u32>,
     #[serde(default)]
-    download_count: f64,
+    download_count: Option<f64>,
     #[serde(default)]
-    authors: Vec<CurseForgeAuthor>,
+    thumbs_up_count: Option<u64>,
+    #[serde(default)]
+    date_modified: Option<String>,
+    #[serde(default)]
+    authors: Option<Vec<CurseForgeAuthor>>,
     #[serde(default)]
     links: Option<CurseForgeLinks>,
     #[serde(default)]
     logo: Option<CurseForgeLogo>,
     #[serde(default)]
-    latest_files_indexes: Vec<CurseForgeFileIndex>,
+    latest_files_indexes: Option<Vec<CurseForgeFileIndex>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct CurseForgeAuthor {
-    name: String,
+    #[serde(default)]
+    name: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CurseForgeLinks {
     #[serde(default)]
     website_url: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CurseForgeLogo {
     #[serde(default)]
@@ -798,7 +1007,7 @@ struct CurseForgeLogo {
     url: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CurseForgeFileIndex {
     #[serde(default)]
@@ -808,13 +1017,19 @@ struct CurseForgeFileIndex {
 fn map_curseforge_results(payload: CurseForgeSearchResponse) -> Vec<OnlineSearchResult> {
     payload
         .data
+        .unwrap_or_default()
         .into_iter()
-        .map(|item| {
-            let id = item.id.to_string();
+        .filter_map(|item| {
+            let id = item.id?.to_string();
+            let title = item
+                .name
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| id.clone());
             let author = item
                 .authors
-                .first()
-                .map(|a| a.name.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .find_map(|a| a.name.filter(|n| !n.trim().is_empty()))
                 .unwrap_or_default();
             let url = item
                 .links
@@ -831,33 +1046,36 @@ fn map_curseforge_results(payload: CurseForgeSearchResponse) -> Vec<OnlineSearch
                 .map(ToOwned::to_owned);
             let loaders = item
                 .latest_files_indexes
+                .unwrap_or_default()
                 .into_iter()
                 .filter_map(|idx| idx.mod_loader.and_then(curseforge_loader_name))
                 .map(ToOwned::to_owned)
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
-            let popularity = if item.download_count.is_finite() && item.download_count > 0.0 {
-                item.download_count as u64
-            } else {
-                0
-            };
+            let downloads = item
+                .download_count
+                .filter(|c| c.is_finite() && *c >= 0.0)
+                .map(|c| c as u64);
 
-            OnlineSearchResult {
+            Some(OnlineSearchResult {
                 provider: "curseforge".to_string(),
                 id,
-                title: item.name,
+                title,
                 author,
                 description: truncate_description(item.summary.as_deref()),
                 url,
                 icon_url,
                 banner_url: None,
                 language: None,
-                popularity,
+                popularity: downloads.unwrap_or(0),
                 popularity_kind: "downloads".to_string(),
                 project_type,
                 loaders,
-            }
+                updated_at: item.date_modified.filter(|s| !s.trim().is_empty()),
+                downloads,
+                stars: item.thumbs_up_count,
+            })
         })
         .collect()
 }
@@ -873,7 +1091,9 @@ struct GitLabProject {
     #[serde(default)]
     avatar_url: Option<String>,
     #[serde(default)]
-    star_count: u64,
+    star_count: Option<u64>,
+    #[serde(default)]
+    last_activity_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -894,10 +1114,13 @@ fn map_gitlab_results(payload: Vec<GitLabProject>) -> Vec<OnlineSearchResult> {
             icon_url: item.avatar_url.filter(|u| !u.trim().is_empty()),
             banner_url: None,
             language: None,
-            popularity: item.star_count,
+            popularity: item.star_count.unwrap_or(0),
             popularity_kind: "stars".to_string(),
             project_type: Some("repo".to_string()),
             loaders: Vec::new(),
+            updated_at: item.last_activity_at.filter(|s| !s.trim().is_empty()),
+            downloads: None,
+            stars: item.star_count,
         })
         .collect()
 }
@@ -917,7 +1140,9 @@ struct CodebergRepoItem {
     description: Option<String>,
     html_url: String,
     #[serde(default)]
-    stars_count: u64,
+    stars_count: Option<u64>,
+    #[serde(default)]
+    updated_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -941,10 +1166,13 @@ fn map_codeberg_results(payload: CodebergSearchResponse) -> Vec<OnlineSearchResu
             icon_url: item.owner.avatar_url.filter(|u| !u.trim().is_empty()),
             banner_url: None,
             language: None,
-            popularity: item.stars_count,
+            popularity: item.stars_count.unwrap_or(0),
             popularity_kind: "stars".to_string(),
             project_type: Some("repo".to_string()),
             loaders: Vec::new(),
+            updated_at: item.updated_at.filter(|s| !s.trim().is_empty()),
+            downloads: None,
+            stars: item.stars_count,
         })
         .collect()
 }
@@ -963,7 +1191,9 @@ mod tests {
                 "description": "Build smaller, faster, and more secure desktop applications.",
                 "html_url": "https://github.com/tauri-apps/tauri",
                 "language": "Rust",
-                "stargazers_count": 85000
+                "stargazers_count": 85000,
+                "pushed_at": "2026-12-20T12:00:00Z",
+                "updated_at": "2026-12-21T12:00:00Z"
             }]
         }"#;
         let parsed: GitHubSearchResponse = serde_json::from_str(json).unwrap();
@@ -979,6 +1209,9 @@ mod tests {
         assert_eq!(item.popularity, 85000);
         assert_eq!(item.popularity_kind, "stars");
         assert_eq!(item.project_type.as_deref(), Some("repo"));
+        assert_eq!(item.updated_at.as_deref(), Some("2026-12-20T12:00:00Z"));
+        assert_eq!(item.downloads, None);
+        assert_eq!(item.stars, Some(85000));
         assert!(item.loaders.is_empty());
     }
 
@@ -993,6 +1226,8 @@ mod tests {
                 "description": "A modern rendering engine for Minecraft",
                 "project_type": "mod",
                 "downloads": 50000000,
+                "follows": 42000,
+                "date_modified": "2026-12-18T10:30:00Z",
                 "icon_url": "https://cdn.modrinth.com/sodium.png",
                 "featured_gallery": "https://cdn.modrinth.com/sodium-banner.png",
                 "categories": ["fabric", "optimization", "neoforge"],
@@ -1014,6 +1249,9 @@ mod tests {
         assert_eq!(item.popularity, 50000000);
         assert_eq!(item.popularity_kind, "downloads");
         assert_eq!(item.project_type.as_deref(), Some("mod"));
+        assert_eq!(item.updated_at.as_deref(), Some("2026-12-18T10:30:00Z"));
+        assert_eq!(item.downloads, Some(50000000));
+        assert_eq!(item.stars, Some(42000));
         assert_eq!(item.loaders, vec!["fabric", "neoforge"]);
     }
 
@@ -1025,12 +1263,13 @@ mod tests {
                 "namespace": { "owner": "EssentialsX", "slug": "Essentials" },
                 "description": "Essential commands for Paper servers.",
                 "avatarUrl": "https://hangar.papermc.io/avatar.png",
-                "stats": { "downloads": 123456 },
-                "supportedPlatforms": ["PAPER", "VELOCITY"]
+                "lastUpdated": "2026-12-15T08:00:00Z",
+                "stats": { "downloads": 123456, "stars": 789 },
+                "supportedPlatforms": { "PAPER": ["1.21.4"], "VELOCITY": ["3.3.0"] }
             }]
         }"#;
-        let parsed: HangarSearchResponse = serde_json::from_str(json).unwrap();
-        let results = map_hangar_results(parsed);
+        let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
+        let results = parse_hangar_value(&parsed);
         assert_eq!(results.len(), 1);
         let item = &results[0];
         assert_eq!(item.provider, "hangar");
@@ -1039,7 +1278,120 @@ mod tests {
         assert_eq!(item.popularity, 123456);
         assert_eq!(item.popularity_kind, "downloads");
         assert_eq!(item.project_type.as_deref(), Some("plugin"));
+        assert_eq!(item.updated_at.as_deref(), Some("2026-12-15T08:00:00Z"));
+        assert_eq!(item.downloads, Some(123456));
+        assert_eq!(item.stars, Some(789));
         assert_eq!(item.loaders, vec!["paper", "velocity"]);
+    }
+
+    #[test]
+    fn maps_hangar_payload_with_array_and_null_fields() {
+        let json = r#"{
+            "result": [
+                {
+                    "name": "ArrayPlugin",
+                    "namespace": { "owner": "Owner", "slug": "ArrayPlugin" },
+                    "description": null,
+                    "avatarUrl": null,
+                    "lastUpdated": null,
+                    "stats": null,
+                    "supportedPlatforms": ["PAPER", "WATERFALL"]
+                },
+                {
+                    "name": null,
+                    "namespace": { "owner": "Minimal", "slug": "MinSlug" }
+                }
+            ]
+        }"#;
+        let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
+        let results = parse_hangar_value(&parsed);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].id, "Owner/ArrayPlugin");
+        assert_eq!(results[0].icon_url, None);
+        assert_eq!(results[0].description, "");
+        assert_eq!(results[0].popularity, 0);
+        assert_eq!(results[0].updated_at, None);
+        assert_eq!(results[0].downloads, None);
+        assert_eq!(results[0].stars, None);
+        assert_eq!(results[0].loaders, vec!["paper", "waterfall"]);
+        assert_eq!(results[1].id, "Minimal/MinSlug");
+        assert_eq!(results[1].title, "MinSlug");
+        assert!(results[1].loaders.is_empty());
+    }
+
+    #[test]
+    fn handles_null_fields_in_github_modrinth_and_curseforge() {
+        let gh_json = r#"{
+            "items": [{
+                "full_name": "org/repo",
+                "name": null,
+                "owner": { "login": "org", "avatar_url": null },
+                "description": null,
+                "html_url": null,
+                "language": null,
+                "stargazers_count": null,
+                "pushed_at": null,
+                "updated_at": null
+            }]
+        }"#;
+        let gh: GitHubSearchResponse = serde_json::from_str(gh_json).unwrap();
+        let gh_res = map_github_results(gh);
+        assert_eq!(gh_res.len(), 1);
+        assert_eq!(gh_res[0].id, "org/repo");
+        assert_eq!(gh_res[0].popularity, 0);
+        assert_eq!(gh_res[0].updated_at, None);
+        assert_eq!(gh_res[0].downloads, None);
+        assert_eq!(gh_res[0].stars, None);
+
+        let mr_json = r#"{
+            "hits": [{
+                "project_id": "abc",
+                "slug": null,
+                "title": "TestMod",
+                "author": null,
+                "description": null,
+                "project_type": null,
+                "downloads": null,
+                "follows": null,
+                "date_modified": null,
+                "icon_url": null,
+                "featured_gallery": null,
+                "categories": null,
+                "display_categories": null
+            }]
+        }"#;
+        let mr: ModrinthSearchResponse = serde_json::from_str(mr_json).unwrap();
+        let mr_res = map_modrinth_results(mr);
+        assert_eq!(mr_res.len(), 1);
+        assert_eq!(mr_res[0].id, "abc");
+        assert_eq!(mr_res[0].popularity, 0);
+        assert_eq!(mr_res[0].updated_at, None);
+        assert_eq!(mr_res[0].downloads, None);
+        assert_eq!(mr_res[0].stars, None);
+
+        let cf_json = r#"{
+            "data": [{
+                "id": 1234,
+                "name": null,
+                "summary": null,
+                "classId": null,
+                "downloadCount": null,
+                "thumbsUpCount": null,
+                "dateModified": null,
+                "authors": null,
+                "links": null,
+                "logo": null,
+                "latestFilesIndexes": null
+            }]
+        }"#;
+        let cf: CurseForgeSearchResponse = serde_json::from_str(cf_json).unwrap();
+        let cf_res = map_curseforge_results(cf);
+        assert_eq!(cf_res.len(), 1);
+        assert_eq!(cf_res[0].id, "1234");
+        assert_eq!(cf_res[0].popularity, 0);
+        assert_eq!(cf_res[0].updated_at, None);
+        assert_eq!(cf_res[0].downloads, None);
+        assert_eq!(cf_res[0].stars, None);
     }
 
     #[test]
@@ -1051,6 +1403,8 @@ mod tests {
                 "summary": "View Items and Recipes",
                 "classId": 6,
                 "downloadCount": 400000000.0,
+                "thumbsUpCount": 9500,
+                "dateModified": "2026-12-10T04:00:00Z",
                 "authors": [{ "name": "mezz" }],
                 "links": { "websiteUrl": "https://www.curseforge.com/minecraft/mc-mods/jei" },
                 "logo": { "thumbnailUrl": "https://media.forgecdn.net/jei.png" },
@@ -1071,6 +1425,9 @@ mod tests {
         assert_eq!(item.popularity, 400000000);
         assert_eq!(item.popularity_kind, "downloads");
         assert_eq!(item.project_type.as_deref(), Some("mod"));
+        assert_eq!(item.updated_at.as_deref(), Some("2026-12-10T04:00:00Z"));
+        assert_eq!(item.downloads, Some(400000000));
+        assert_eq!(item.stars, Some(9500));
         assert_eq!(item.loaders, vec!["forge", "neoforge"]);
     }
 
@@ -1083,7 +1440,8 @@ mod tests {
             "description": "A GitLab tool",
             "web_url": "https://gitlab.com/group/sub/tool",
             "avatar_url": null,
-            "star_count": 42
+            "star_count": 42,
+            "last_activity_at": "2026-12-12T00:00:00Z"
         }]"#;
         let gl: Vec<GitLabProject> = serde_json::from_str(gl_json).unwrap();
         let gl_results = map_gitlab_results(gl);
@@ -1091,6 +1449,12 @@ mod tests {
         assert_eq!(gl_results[0].id, "group/sub/tool");
         assert_eq!(gl_results[0].popularity, 42);
         assert_eq!(gl_results[0].popularity_kind, "stars");
+        assert_eq!(
+            gl_results[0].updated_at.as_deref(),
+            Some("2026-12-12T00:00:00Z")
+        );
+        assert_eq!(gl_results[0].downloads, None);
+        assert_eq!(gl_results[0].stars, Some(42));
 
         let cb_json = r#"{
             "data": [{
@@ -1099,7 +1463,8 @@ mod tests {
                 "owner": { "login": "forge", "avatar_url": "https://codeberg.org/a.png" },
                 "description": "A Codeberg repo",
                 "html_url": "https://codeberg.org/forge/app",
-                "stars_count": 19
+                "stars_count": 19,
+                "updated_at": "2026-12-11T00:00:00Z"
             }]
         }"#;
         let cb: CodebergSearchResponse = serde_json::from_str(cb_json).unwrap();
@@ -1108,6 +1473,12 @@ mod tests {
         assert_eq!(cb_results[0].id, "forge/app");
         assert_eq!(cb_results[0].popularity, 19);
         assert_eq!(cb_results[0].popularity_kind, "stars");
+        assert_eq!(
+            cb_results[0].updated_at.as_deref(),
+            Some("2026-12-11T00:00:00Z")
+        );
+        assert_eq!(cb_results[0].downloads, None);
+        assert_eq!(cb_results[0].stars, Some(19));
     }
 
     #[test]
@@ -1151,6 +1522,31 @@ mod tests {
     }
 
     #[test]
+    fn normalizes_sort_options() {
+        assert_eq!(normalize_sort(None), None);
+        assert_eq!(normalize_sort(Some("")), None);
+        assert_eq!(normalize_sort(Some("relevance")), None);
+        assert_eq!(normalize_sort(Some("unknown")), None);
+        assert_eq!(
+            normalize_sort(Some(" Updated ")).as_deref(),
+            Some("updated")
+        );
+        assert_eq!(
+            normalize_sort(Some("popularity")).as_deref(),
+            Some("popularity")
+        );
+        assert_eq!(
+            normalize_sort(Some("stars")).as_deref(),
+            Some("popularity")
+        );
+        assert_eq!(
+            normalize_sort(Some("DOWNLOADS")).as_deref(),
+            Some("downloads")
+        );
+        assert_eq!(normalize_sort(Some("name")).as_deref(), Some("name"));
+    }
+
+    #[test]
     fn search_cache_hit_miss_expire_and_clear() {
         let mut cache = SearchCache::with_ttl(Duration::from_millis(50), 2);
         let key = SearchCacheKey::new(
@@ -1158,8 +1554,22 @@ mod tests {
             &["modrinth".into(), "github".into()],
             Some("MOD"),
             10,
+            Some("Updated"),
         );
-        let same_key = SearchCacheKey::new("sodium", &["gh".into(), "mr".into()], Some("mod"), 10);
+        let same_key = SearchCacheKey::new(
+            "sodium",
+            &["gh".into(), "mr".into()],
+            Some("mod"),
+            10,
+            Some("updated"),
+        );
+        let different_sort_key = SearchCacheKey::new(
+            "sodium",
+            &["gh".into(), "mr".into()],
+            Some("mod"),
+            10,
+            Some("downloads"),
+        );
 
         assert!(cache.get(&key).is_none());
 
@@ -1169,6 +1579,7 @@ mod tests {
         };
         cache.insert(key.clone(), resp.clone());
         assert_eq!(cache.get(&same_key), Some(resp.clone()));
+        assert!(cache.get(&different_sort_key).is_none());
 
         std::thread::sleep(Duration::from_millis(60));
         assert!(cache.get(&key).is_none());
@@ -1181,8 +1592,15 @@ mod tests {
     #[tokio::test]
     async fn missing_curseforge_key_reports_error_only_for_curseforge() {
         let tokens = SearchTokens::default();
-        let response =
-            execute_online_search("sodium", &["curseforge".to_string()], None, 5, &tokens).await;
+        let response = execute_online_search(
+            "sodium",
+            &["curseforge".to_string()],
+            None,
+            5,
+            None,
+            &tokens,
+        )
+        .await;
         assert!(response.results.is_empty());
         assert_eq!(
             response

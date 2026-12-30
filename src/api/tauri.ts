@@ -87,12 +87,14 @@ export const api = {
     providers: string[];
     mcProjectType?: string | null;
     limitPerProvider?: number;
+    sort?: string | null;
   }): Promise<OnlineSearchResponse> {
     return invoke<OnlineSearchResponse>("search_online_projects", {
       query: params.query,
       providers: params.providers,
       mcProjectType: params.mcProjectType ?? null,
       limitPerProvider: params.limitPerProvider ?? null,
+      sort: params.sort ?? null,
     });
   },
 

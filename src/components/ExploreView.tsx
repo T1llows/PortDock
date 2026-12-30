@@ -8,7 +8,9 @@ import {
 } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowDownToLine,
+  Clock,
   Compass,
   ExternalLink,
   KeyRound,
@@ -19,10 +21,37 @@ import {
 import { api } from "../api/tauri";
 import { useI18n } from "../i18n";
 import { localizeBackendError } from "../i18n/errors";
-import type { OnlineSearchResult, TrackedRepo } from "../types";
+import type {
+  ExploreSortDirection,
+  ExploreSortField,
+  OnlineSearchResult,
+  TrackedRepo,
+} from "../types";
 import { formatLoaderLabel } from "../utils/providers";
 
 const PROVIDERS_STORAGE_KEY = "portdock:explore-providers";
+const SORT_FIELD_STORAGE_KEY = "portdock:explore-sort-field";
+const SORT_DIR_STORAGE_KEY = "portdock:explore-sort-dir";
+
+const EXPLORE_SORT_OPTIONS: ReadonlyArray<{
+  id: ExploreSortField;
+  labelKey:
+    | "explore.sortRelevance"
+    | "explore.sortUpdated"
+    | "explore.sortPopularity"
+    | "explore.sortDownloads"
+    | "explore.sortName";
+}> = [
+  { id: "relevance", labelKey: "explore.sortRelevance" },
+  { id: "updated", labelKey: "explore.sortUpdated" },
+  { id: "popularity", labelKey: "explore.sortPopularity" },
+  { id: "downloads", labelKey: "explore.sortDownloads" },
+  { id: "name", labelKey: "explore.sortName" },
+];
+
+const VALID_SORT_FIELDS = new Set<ExploreSortField>(
+  EXPLORE_SORT_OPTIONS.map((opt) => opt.id),
+);
 const EXPLORE_PROVIDERS = [
   { id: "github", label: "GitHub" },
   { id: "modrinth", label: "Modrinth" },
@@ -64,6 +93,97 @@ function loadSavedProviders(): ExploreProviderId[] {
   } catch {
     return DEFAULT_PROVIDERS;
   }
+}
+
+function loadSavedSortField(): ExploreSortField {
+  try {
+    const raw = window.localStorage.getItem(SORT_FIELD_STORAGE_KEY);
+    if (raw && VALID_SORT_FIELDS.has(raw as ExploreSortField)) {
+      return raw as ExploreSortField;
+    }
+    return "relevance";
+  } catch {
+    return "relevance";
+  }
+}
+
+function loadSavedSortDir(): ExploreSortDirection {
+  try {
+    const raw = window.localStorage.getItem(SORT_DIR_STORAGE_KEY);
+    return raw === "asc" || raw === "desc" ? raw : "desc";
+  } catch {
+    return "desc";
+  }
+}
+
+function formatRelativeUpdated(
+  iso: string | null | undefined,
+  locale: string,
+  justNowLabel: string,
+): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return null;
+
+  const diffSeconds = Math.round((ms - Date.now()) / 1000);
+  const absSeconds = Math.abs(diffSeconds);
+  if (absSeconds < 60) {
+    return justNowLabel;
+  }
+
+  const rtf = new Intl.RelativeTimeFormat(locale, {
+    numeric: "auto",
+    style: "short",
+  });
+  const absMinutes = Math.round(absSeconds / 60);
+  if (absMinutes < 60) {
+    return rtf.format(Math.round(diffSeconds / 60), "minute");
+  }
+
+  const absHours = Math.round(absMinutes / 60);
+  if (absHours < 24) {
+    return rtf.format(Math.round(diffSeconds / 3600), "hour");
+  }
+
+  const absDays = Math.round(absHours / 24);
+  if (absDays < 7) {
+    return rtf.format(Math.round(diffSeconds / 86400), "day");
+  }
+
+  if (absDays < 30) {
+    return rtf.format(Math.round(diffSeconds / 604800), "week");
+  }
+
+  if (absDays < 365) {
+    return rtf.format(Math.round(diffSeconds / 2592000), "month");
+  }
+
+  return rtf.format(Math.round(diffSeconds / 31536000), "year");
+}
+
+function getNumericSortValue(
+  item: OnlineSearchResult,
+  field: "updated" | "popularity" | "downloads",
+): number | null {
+  if (field === "updated") {
+    if (!item.updated_at) return null;
+    const ms = Date.parse(item.updated_at);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  if (field === "popularity") {
+    if (typeof item.stars === "number" && Number.isFinite(item.stars)) {
+      return item.stars;
+    }
+    return item.popularity_kind === "stars" && Number.isFinite(item.popularity)
+      ? item.popularity
+      : null;
+  }
+  if (typeof item.downloads === "number" && Number.isFinite(item.downloads)) {
+    return item.downloads;
+  }
+  return item.popularity_kind === "downloads" && Number.isFinite(item.popularity)
+    ? item.popularity
+    : null;
 }
 
 function formatCompactCount(value: number): string {
@@ -153,13 +273,19 @@ export function ExploreView({
   onAddSearchResult,
   onOpenSecuritySettings,
 }: ExploreViewProps) {
-  const { t } = useI18n();
+  const { t, locale, formatDate } = useI18n();
   const [queryInput, setQueryInput] = useState("");
   const [lastSearchedQuery, setLastSearchedQuery] = useState("");
   const [selectedProviders, setSelectedProviders] = useState<
     ExploreProviderId[]
   >(() => loadSavedProviders());
   const [mcProjectType, setMcProjectType] = useState<string>("");
+  const [sortField, setSortField] = useState<ExploreSortField>(() =>
+    loadSavedSortField(),
+  );
+  const [sortDir, setSortDir] = useState<ExploreSortDirection>(() =>
+    loadSavedSortDir(),
+  );
   const [results, setResults] = useState<OnlineSearchResult[]>([]);
   const [errorsByProvider, setErrorsByProvider] = useState<
     Record<string, string>
@@ -183,6 +309,22 @@ export function ExploreView({
       // Ignore storage quota errors.
     }
   }, [selectedProviders]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SORT_FIELD_STORAGE_KEY, sortField);
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [sortField]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SORT_DIR_STORAGE_KEY, sortDir);
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [sortDir]);
 
   const curseForgeSelected = selectedProviders.includes("curseforge");
   const showMcTypeFilters =
@@ -215,6 +357,7 @@ export function ExploreView({
           providers,
           mcProjectType: mcType,
           limitPerProvider: 12,
+          sort: sortField === "relevance" ? null : sortField,
         });
         setResults(response.results);
         setErrorsByProvider(response.errors_by_provider ?? {});
@@ -225,7 +368,7 @@ export function ExploreView({
         setIsSearching(false);
       }
     },
-    [t],
+    [sortField, t],
   );
 
   function handleSubmit(e: FormEvent) {
@@ -279,6 +422,53 @@ export function ExploreView({
         ),
     );
   }, [errorsByProvider]);
+
+  const sortedResults = useMemo(() => {
+    const indexed = results.map((item, idx) => ({ item, idx }));
+    const sign = sortDir === "asc" ? 1 : -1;
+
+    indexed.sort((a, b) => {
+      if (sortField === "relevance") {
+        return sign === -1 ? a.idx - b.idx : b.idx - a.idx;
+      }
+
+      if (sortField === "name") {
+        const nameA = (a.item.title || a.item.id || "").trim() || null;
+        const nameB = (b.item.title || b.item.id || "").trim() || null;
+        if (nameA === null && nameB === null) return a.idx - b.idx;
+        if (nameA === null) return 1;
+        if (nameB === null) return -1;
+        const cmp = nameA.localeCompare(nameB, locale, {
+          sensitivity: "base",
+          numeric: true,
+        });
+        return cmp !== 0 ? cmp * sign : a.idx - b.idx;
+      }
+
+      const valA = getNumericSortValue(a.item, sortField);
+      const valB = getNumericSortValue(b.item, sortField);
+      if (valA === null && valB === null) return a.idx - b.idx;
+      if (valA === null) return 1;
+      if (valB === null) return -1;
+      const diff = valA - valB;
+      return diff !== 0 ? diff * sign : a.idx - b.idx;
+    });
+
+    return indexed.map((entry) => entry.item);
+  }, [locale, results, sortDir, sortField]);
+
+  const sortDirectionLabel =
+    sortField === "name"
+      ? sortDir === "asc"
+        ? t("explore.sortDirNameAsc")
+        : t("explore.sortDirNameDesc")
+      : sortDir === "asc"
+        ? t("explore.sortDirAsc")
+        : t("explore.sortDirDesc");
+
+  const sortDirToggleTooltip = t("explore.sortDirToggleAria", {
+    direction: sortDirectionLabel,
+  });
 
   const canSubmit =
     queryInput.trim().length > 0 &&
@@ -398,6 +588,42 @@ export function ExploreView({
             </div>
           </div>
         )}
+
+        <div className="explore-sort-row">
+          <label htmlFor="explore-sort-select" className="explore-filter-label">
+            {t("explore.sortLabel")}
+          </label>
+          <div className="explore-sort-controls">
+            <select
+              id="explore-sort-select"
+              className="explore-sort-select"
+              value={sortField}
+              onChange={(e) => setSortField(e.target.value as ExploreSortField)}
+            >
+              {EXPLORE_SORT_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {t(opt.labelKey)}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="explore-sort-dir-btn"
+              onClick={() =>
+                setSortDir((prev) => (prev === "desc" ? "asc" : "desc"))
+              }
+              title={sortDirectionLabel}
+              aria-label={sortDirToggleTooltip}
+              aria-pressed={sortDir === "asc"}
+            >
+              <ArrowDown
+                size={14}
+                className={`explore-sort-dir-icon ${sortDir === "asc" ? "is-asc" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </div>
       </div>
 
       {searchError && (
@@ -455,8 +681,11 @@ export function ExploreView({
           <p>{t("explore.emptyDesc", { query: lastSearchedQuery })}</p>
         </div>
       ) : (
-        <div className="explore-results-grid">
-          {results.map((result, index) => {
+        <div
+          key={`${sortField}-${sortDir}`}
+          className="explore-results-grid anim-sort-update"
+        >
+          {sortedResults.map((result, index) => {
             const key = resultKey(result);
             const providerMeta = getProviderMeta(result.provider);
             const tracked = isResultTracked(result, repositories);
@@ -470,6 +699,15 @@ export function ExploreView({
               .toUpperCase();
             const isStars = result.popularity_kind === "stars";
             const visibleLoaders = (result.loaders ?? []).slice(0, 3);
+            const updatedRelative = formatRelativeUpdated(
+              result.updated_at,
+              locale,
+              t("explore.updatedJustNow"),
+            );
+            const showExtraStarsPill =
+              sortField === "popularity" &&
+              typeof result.stars === "number" &&
+              result.popularity_kind !== "stars";
 
             return (
               <article
@@ -552,6 +790,28 @@ export function ExploreView({
                       )}
                       {formatCompactCount(result.popularity)}
                     </span>
+
+                    {showExtraStarsPill && typeof result.stars === "number" && (
+                      <span
+                        className="explore-meta-pill subtle mono"
+                        title={t("explore.starsTitle")}
+                      >
+                        <Star size={11} aria-hidden="true" />
+                        {formatCompactCount(result.stars)}
+                      </span>
+                    )}
+
+                    {updatedRelative && result.updated_at && (
+                      <span
+                        className="explore-meta-pill subtle"
+                        title={t("explore.updatedTooltip", {
+                          date: formatDate(result.updated_at),
+                        })}
+                      >
+                        <Clock size={11} aria-hidden="true" />
+                        {updatedRelative}
+                      </span>
+                    )}
 
                     {result.language && (
                       <span className="explore-meta-pill">

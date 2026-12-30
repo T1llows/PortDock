@@ -14,6 +14,8 @@ export const es: TranslationSchema = {
   "common.getStarted": "Comenzar",
 
   // Sidebar
+  "sidebar.homeTitle": "Ir a Inicio",
+  "sidebar.homeAria": "Volver a la pantalla de Inicio",
   "sidebar.pendingUpdatesOne": "1 actualización pendiente",
   "sidebar.pendingUpdatesMany": "{count} actualizaciones pendientes",
   "sidebar.searchPlaceholder": "Buscar repositorio...",
@@ -41,6 +43,33 @@ export const es: TranslationSchema = {
   "welcome.description":
     "Monitorea, descarga y gestiona releases open-source desde GitHub, GitLab, Codeberg y Gitea/Forgejo con caché ETag.",
   "welcome.addFirstRepo": "+ Agregar tu primer repositorio",
+  "welcome.explore": "Explorar",
+
+  // Home view
+  "home.statusChecking": "Comprobando actualizaciones...",
+  "home.statusAllUpToDate": "Todo al día",
+  "home.statusUpdatesOne": "1 actualización disponible",
+  "home.statusUpdatesMany": "{count} actualizaciones disponibles",
+  "home.actionCheckAll": "Comprobar todo",
+  "home.actionChecking": "Comprobando...",
+  "home.actionExplore": "Explorar",
+  "home.actionAddRepo": "Agregar repositorio",
+  "home.kpiTrackedLabel": "Proyectos seguidos",
+  "home.kpiUpdatesLabel": "Actualizaciones",
+  "home.kpiUpdatesPending": "Pendientes de actualizar",
+  "home.kpiUpdatesUpToDate": "Al día",
+  "home.kpiUpdatesNone": "Sin versiones nuevas",
+  "home.kpiLastCheckLabel": "Última comprobación",
+  "home.kpiLastCheckNever": "Nunca",
+  "home.kpiLastCheckJustNow": "Hace un momento",
+  "home.updatesTitle": "Actualizaciones disponibles",
+  "home.updatesOpenAria": "Abrir {alias} en descargas",
+  "home.allUpToDateTitle": "Todos tus proyectos están al día",
+  "home.allUpToDateDesc":
+    "Cuando haya una nueva versión disponible, aparecerá aquí lista para descargar.",
+  "home.recentTitle": "Recientes",
+  "home.recentFallbackTitle": "Tus proyectos",
+  "home.recentOpenAria": "Abrir {alias}",
 
   // Status bar
   "statusBar.trackedOne": "repositorio en seguimiento",
@@ -603,6 +632,11 @@ export const es: TranslationSchema = {
     "Sin telemetría, sin cuentas y sin servidores propios. Tus credenciales y repositorios permanecen únicamente en este equipo.",
   "settings.aboutPrivacyLink": "Ver política",
   "settings.kw.language": "idioma language español english traduccion locale",
+  "settings.startupTitle": "Inicio",
+  "settings.showHomeOnStartTitle": "Mostrar pantalla de inicio al abrir",
+  "settings.showHomeOnStartDesc":
+    "Inicia en el resumen de Inicio en lugar de abrir directamente el último repositorio.",
+  "settings.kw.startup": "inicio home arranque abrir startup pantalla",
   "settings.kw.downloads":
     "descargas downloads carpeta folder ruta path zip extraer extract backup respaldo personalizado custom minecraft mods modpacks mrpack resourcepacks shaderpacks prism modrinth",
   "settings.kw.onboarding":
@@ -713,4 +747,22 @@ export const es: TranslationSchema = {
   "explore.addedToastTitle": "Proyecto agregado a PortDock",
   "explore.addErrorTitle": "No se pudo agregar el proyecto",
   "explore.searchError": "No se pudo completar la búsqueda online.",
+  "explore.sortLabel": "Ordenar por",
+  "explore.sortRelevance": "Relevancia",
+  "explore.sortUpdated": "Fecha de actualización",
+  "explore.sortPopularity": "Popularidad",
+  "explore.sortDownloads": "Descargas",
+  "explore.sortName": "Nombre",
+  "explore.sortDirDesc": "Mayor a menor",
+  "explore.sortDirAsc": "Menor a mayor",
+  "explore.sortDirNameDesc": "Z → A",
+  "explore.sortDirNameAsc": "A → Z",
+  "explore.sortDirToggleAria": "Cambiar dirección de ordenamiento: {direction}",
+  "explore.updatedJustNow": "Recién",
+  "explore.updatedTooltip": "Actualizado: {date}",
+  "titlebar.home": "Inicio",
+  "titlebar.minimize": "Minimizar",
+  "titlebar.maximize": "Maximizar",
+  "titlebar.restore": "Restaurar",
+  "titlebar.close": "Cerrar",
 };

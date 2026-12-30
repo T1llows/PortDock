@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api/tauri";
-import portdockLogo from "./assets/portdock-icon.svg";
 import { useAppPause } from "./hooks/useAppPause";
 import { useToasts } from "./hooks/useToasts";
 import { normalizeLanguage, useI18n, type Language } from "./i18n";
@@ -15,11 +14,13 @@ import {
 } from "./components/DownloadSetupModal";
 import { InstallConflictModal } from "./components/InstallConflictModal";
 import { ExploreView } from "./components/ExploreView";
+import { HomeView } from "./components/HomeView";
 import { RepoDetail } from "./components/RepoDetail";
 import { SelectExecutableModal } from "./components/SelectExecutableModal";
 import { SettingsView, type SettingsCategory } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { ThemeOnboardingModal } from "./components/ThemeOnboardingModal";
+import { TitleBar } from "./components/TitleBar";
 import { isMinecraftProvider } from "./utils/providers";
 import type {
   AppearanceSettings,
@@ -70,6 +71,38 @@ interface ChecksumMismatchModalState {
   algorithm?: ChecksumAlgorithm | null;
 }
 
+const RECENT_REPOS_STORAGE_KEY = "portdock:recent-repos";
+const MAX_RECENT_REPOS = 8;
+
+function loadRecentRepoIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_REPOS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string");
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentRepoIds(ids: string[]): void {
+  try {
+    window.localStorage.setItem(RECENT_REPOS_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function recordRecentRepoId(prev: string[], id: string): string[] {
+  const next = [id, ...prev.filter((item) => item !== id)].slice(
+    0,
+    MAX_RECENT_REPOS,
+  );
+  saveRecentRepoIds(next);
+  return next;
+}
+
 function generateDownloadId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
@@ -81,6 +114,8 @@ export function App() {
   const { language, setLanguage, t } = useI18n();
   const [repositories, setRepositories] = useState<TrackedRepo[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [recentRepoIds, setRecentRepoIds] =
+    useState<string[]>(loadRecentRepoIds);
   const [searchQuery, setSearchQuery] = useState("");
   const [showExplore, setShowExplore] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -111,6 +146,7 @@ export function App() {
     backgroundCheckEnabled: true,
     checkIntervalMinutes: 60,
     notificationsEnabled: true,
+    showHomeOnStart: true,
     appearance: normalizeAppearance(null),
     language: null,
     languageOnboardingCompleted: false,
@@ -183,6 +219,7 @@ export function App() {
             curseforge: loadedSettings.providerTokens?.curseforge ?? null,
           },
           customHostTokens: loadedSettings.customHostTokens ?? {},
+          showHomeOnStart: loadedSettings.showHomeOnStart ?? true,
           language: loadedLang,
           appearance: normalizeAppearance(loadedSettings.appearance),
         });
@@ -190,8 +227,10 @@ export function App() {
         setDataDirPath(dirPath);
         setDefaultInstallDir(defInstallDir);
         setDefaultMinecraftDirs(defMcDirs);
-        if (repos.length > 0) {
-          setSelectedId(repos[0].id);
+        if (loadedSettings.showHomeOnStart === false && repos.length > 0) {
+          const validIds = new Set(repos.map((r) => r.id));
+          const recent = loadRecentRepoIds().find((id) => validIds.has(id));
+          setSelectedId(recent ?? repos[0].id);
         }
       } catch (err) {
         setGlobalError(localizeBackendError(err, t, "app.initError"));
@@ -302,6 +341,19 @@ export function App() {
 
   const selectedRepo = repositories.find((r) => r.id === selectedId) ?? null;
 
+  const openRepo = useCallback((id: string) => {
+    setSelectedId(id);
+    setShowExplore(false);
+    setShowSettings(false);
+    setRecentRepoIds((prev) => recordRecentRepoId(prev, id));
+  }, []);
+
+  const openHome = useCallback(() => {
+    setSelectedId(null);
+    setShowExplore(false);
+    setShowSettings(false);
+  }, []);
+
   async function handleAddRepo(payload: {
     input: string;
     alias: string;
@@ -332,9 +384,7 @@ export function App() {
     }
 
     setRepositories((prev) => [...prev, created]);
-    setSelectedId(created.id);
-    setShowExplore(false);
-    setShowSettings(false);
+    openRepo(created.id);
     setGlobalError(null);
 
     await handleCheckUpdates(created.id);
@@ -438,13 +488,15 @@ export function App() {
   async function handleRemoveRepo(id: string) {
     try {
       await api.removeRepository(id);
-      setRepositories((prev) => {
-        const next = prev.filter((r) => r.id !== id);
-        if (selectedId === id) {
-          setSelectedId(next.length > 0 ? next[0].id : null);
-        }
+      setRepositories((prev) => prev.filter((r) => r.id !== id));
+      setRecentRepoIds((prev) => {
+        const next = prev.filter((item) => item !== id);
+        saveRecentRepoIds(next);
         return next;
       });
+      if (selectedId === id) {
+        setSelectedId(null);
+      }
     } catch (err) {
       setGlobalError(localizeBackendError(err, t, "app.removeRepoError"));
     }
@@ -977,21 +1029,34 @@ export function App() {
     }
   }
 
+  const isHome = !showSettings && !showExplore && selectedRepo === null;
+  const titleBarBreadcrumb = showSettings
+    ? t("settings.title")
+    : showExplore
+      ? t("explore.title")
+      : selectedRepo
+        ? selectedRepo.alias
+        : t("titlebar.home");
+
   return (
-    <div className="app-shell">
-      <Sidebar
-        repositories={repositories}
-        selectedId={selectedId}
-        searchQuery={searchQuery}
-        showExplore={showExplore}
-        showSettings={showSettings}
-        isCheckingAll={isCheckingAll}
+    <div className="app-root">
+      <TitleBar
+        breadcrumb={titleBarBreadcrumb}
+        isHome={isHome}
+        onOpenHome={openHome}
+      />
+      <div className="app-shell">
+        <Sidebar
+          repositories={repositories}
+          selectedId={selectedId}
+          searchQuery={searchQuery}
+          isHome={isHome}
+          showExplore={showExplore}
+          showSettings={showSettings}
+          isCheckingAll={isCheckingAll}
         onSearchChange={setSearchQuery}
-        onSelectRepo={(id) => {
-          setSelectedId(id);
-          setShowExplore(false);
-          setShowSettings(false);
-        }}
+        onOpenHome={openHome}
+        onSelectRepo={openRepo}
         onOpenExplore={() => {
           setShowExplore(true);
           setShowSettings(false);
@@ -1084,24 +1149,18 @@ export function App() {
             }}
           />
         ) : (
-          <section className="welcome-panel anim-rise">
-            <img
-              src={portdockLogo}
-              alt="PortDock"
-              className="welcome-logo"
-              width={72}
-              height={72}
-            />
-            <h1>{t("welcome.title")}</h1>
-            <p>{t("welcome.description")}</p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setShowAddModal(true)}
-            >
-              {t("welcome.addFirstRepo")}
-            </button>
-          </section>
+          <HomeView
+            repositories={repositories}
+            recentRepoIds={recentRepoIds}
+            isCheckingAll={isCheckingAll}
+            onCheckAll={() => void handleCheckAll()}
+            onOpenExplore={() => {
+              setShowExplore(true);
+              setShowSettings(false);
+            }}
+            onOpenAddModal={() => setShowAddModal(true)}
+            onOpenRepo={openRepo}
+          />
         )}
       </main>
 
@@ -1226,6 +1285,7 @@ export function App() {
           onClose={() => setExecModal(null)}
         />
       )}
+      </div>
     </div>
   );
 }

@@ -275,6 +275,8 @@ pub struct AppSettings {
     /// Native desktop notification when a new release is detected.
     #[serde(default = "default_true")]
     pub notifications_enabled: bool,
+    #[serde(default = "default_true")]
+    pub show_home_on_start: bool,
     #[serde(default)]
     pub appearance: AppearanceSettings,
     #[serde(default)]
@@ -315,6 +317,7 @@ impl fmt::Debug for AppSettings {
             .field("background_check_enabled", &self.background_check_enabled)
             .field("check_interval_minutes", &self.check_interval_minutes)
             .field("notifications_enabled", &self.notifications_enabled)
+            .field("show_home_on_start", &self.show_home_on_start)
             .field("appearance", &self.appearance)
             .field("language", &self.language)
             .field(
@@ -423,6 +426,7 @@ impl Default for AppSettings {
             background_check_enabled: true,
             check_interval_minutes: DEFAULT_CHECK_INTERVAL_MINUTES,
             notifications_enabled: true,
+            show_home_on_start: true,
             appearance: AppearanceSettings::default(),
             language: None,
             language_onboarding_completed: false,
@@ -548,6 +552,7 @@ mod tests {
             DEFAULT_CHECK_INTERVAL_MINUTES
         );
         assert!(parsed.notifications_enabled);
+        assert!(parsed.show_home_on_start);
         assert_eq!(parsed.appearance, AppearanceSettings::default());
         assert_eq!(parsed.appearance.preset_id, "carbon");
         assert_eq!(parsed.virustotal_api_key, None);
