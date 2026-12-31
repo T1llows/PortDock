@@ -267,7 +267,12 @@
 .explore-sort-dir-btn,
 .explore-search-clear,
 .explore-search-input-wrap input,
-.explore-add-btn {
+.explore-add-btn,
+.btn-compare-inline,
+.compare-select,
+.compare-swap-btn,
+.compare-toggle-btn,
+.compare-expand-btn {
   transition:
     background-color var(--dur-fast) var(--ease-out),
     border-color var(--dur-fast) var(--ease-out),
@@ -299,6 +304,10 @@
 
 .mod-filters-body {
   animation: rise-in var(--dur-fast) var(--ease-out) both;
+}
+
+.compare-raw-notes {
+  animation: rise-in var(--dur-base) var(--ease-out) both;
 }
 
 .settings-category-panel {
@@ -340,6 +349,17 @@
 /* Indicador del port activo: barra de 2px a la izquierda (opacity) */
 .repo-item {
   position: relative;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.repo-drag-handle {
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
 
 .repo-item::after {

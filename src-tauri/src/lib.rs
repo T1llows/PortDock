@@ -75,6 +75,7 @@ pub fn run() {
             commands::add_repository,
             commands::update_repository,
             commands::remove_repository,
+            commands::reorder_repositories,
             commands::check_repo_updates,
             commands::check_all_updates,
             commands::set_installed_version,

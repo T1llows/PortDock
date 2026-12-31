@@ -40,6 +40,7 @@ export interface TranslationSchema {
   "sidebar.updatePending": string;
   "sidebar.upToDate": string;
   "sidebar.uninstalled": string;
+  "sidebar.dragHandleTitle": string;
   "sidebar.settings": string;
 
   // Welcome panel
@@ -84,6 +85,7 @@ export interface TranslationSchema {
   "app.updateToastTitle": string;
   "app.updateToastBody": string;
   "app.removeRepoError": string;
+  "app.reorderRepoError": string;
   "app.checkNotModified": string;
   "app.checkUpdatedOne": string;
   "app.checkUpdatedMany": string;
@@ -668,6 +670,51 @@ export interface TranslationSchema {
   "titlebar.maximize": string;
   "titlebar.restore": string;
   "titlebar.close": string;
+
+  // Release comparator
+  "compare.viewChanges": string;
+  "compare.viewChangesTitle": string;
+  "compare.compareVersions": string;
+  "compare.compareNeedTwo": string;
+  "compare.title": string;
+  "compare.fromLabel": string;
+  "compare.toLabel": string;
+  "compare.swapTitle": string;
+  "compare.tagInstalledSuffix": string;
+  "compare.tagLatestSuffix": string;
+  "compare.reversedOrder": string;
+  "compare.versionsOne": string;
+  "compare.versionsMany": string;
+  "compare.daysOne": string;
+  "compare.daysMany": string;
+  "compare.sameDay": string;
+  "compare.pillBreakingOne": string;
+  "compare.pillBreakingMany": string;
+  "compare.pillFeaturesOne": string;
+  "compare.pillFeaturesMany": string;
+  "compare.pillFixesOne": string;
+  "compare.pillFixesMany": string;
+  "compare.pillOtherOne": string;
+  "compare.pillOtherMany": string;
+  "compare.catBreaking": string;
+  "compare.catFeatures": string;
+  "compare.catFixes": string;
+  "compare.catOther": string;
+  "compare.showMore": string;
+  "compare.showLess": string;
+  "compare.sameVersion": string;
+  "compare.noStructuredChanges": string;
+  "compare.assetsAndCompatTitle": string;
+  "compare.assetsAdded": string;
+  "compare.assetsRemoved": string;
+  "compare.assetsSizeChanged": string;
+  "compare.compatLoadersAdded": string;
+  "compare.compatLoadersRemoved": string;
+  "compare.compatVersionsAdded": string;
+  "compare.compatVersionsRemoved": string;
+  "compare.showOriginalNotes": string;
+  "compare.hideOriginalNotes": string;
+  "compare.originalNotesEmpty": string;
 }
 
 export type TranslationKey = keyof TranslationSchema;

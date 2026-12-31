@@ -339,6 +339,49 @@ pub fn remove_repository(state: State<'_, AppState>, id: String) -> Result<(), S
     state.storage.save(&store)
 }
 
+fn reorder_repo_list(repos: Vec<TrackedRepo>, ordered_ids: &[String]) -> Vec<TrackedRepo> {
+    let mut slots: Vec<Option<TrackedRepo>> = repos.into_iter().map(Some).collect();
+    let index_by_id: HashMap<String, usize> = slots
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, slot)| slot.as_ref().map(|repo| (repo.id.clone(), idx)))
+        .collect();
+
+    let mut reordered = Vec::with_capacity(slots.len());
+    for id in ordered_ids {
+        if let Some(&idx) = index_by_id.get(id) {
+            if let Some(repo) = slots[idx].take() {
+                reordered.push(repo);
+            }
+        }
+    }
+
+    for slot in slots {
+        if let Some(repo) = slot {
+            reordered.push(repo);
+        }
+    }
+
+    reordered
+}
+
+#[tauri::command]
+pub fn reorder_repositories(
+    state: State<'_, AppState>,
+    ordered_ids: Vec<String>,
+) -> Result<Vec<TrackedRepo>, String> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+
+    let current = std::mem::take(&mut store.repositories);
+    store.repositories = reorder_repo_list(current, &ordered_ids);
+    state.storage.save(&store)?;
+
+    Ok(store.repositories.clone())
+}
+
 pub(crate) async fn check_single_repo(
     state: &AppState,
     id: &str,
@@ -1754,5 +1797,78 @@ mod tests {
             find_latest_compatible_version(&releases, None, None, false).as_deref(),
             Some("v0.1.0-alpha")
         );
+    }
+
+    fn mock_repo(id: &str) -> TrackedRepo {
+        TrackedRepo {
+            id: id.to_string(),
+            alias: format!("Repo {id}"),
+            provider: ProviderKind::GitHub,
+            base_url: "https://github.com".to_string(),
+            owner: "owner".to_string(),
+            repo: id.to_string(),
+            etag: None,
+            installed_version: None,
+            latest_version: None,
+            has_update: false,
+            last_checked_at: None,
+            cached_releases: Vec::new(),
+            cached_readme: None,
+            readme_etag: None,
+            readme_missing: false,
+            readme_fetched_at: None,
+            install_path: None,
+            custom_install_dir: None,
+            executable_path: None,
+            preferred_loader: None,
+            preferred_game_version: None,
+            include_prereleases: false,
+            installed_file_name: None,
+            project_type: None,
+        }
+    }
+
+    #[test]
+    fn reorder_repo_list_handles_full_reorder() {
+        let repos = vec![mock_repo("a"), mock_repo("b"), mock_repo("c")];
+        let ordered = vec!["c".to_string(), "a".to_string(), "b".to_string()];
+        let result: Vec<String> = reorder_repo_list(repos, &ordered)
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(result, vec!["c", "a", "b"]);
+    }
+
+    #[test]
+    fn reorder_repo_list_preserves_omitted_ids_at_end() {
+        let repos = vec![
+            mock_repo("a"),
+            mock_repo("b"),
+            mock_repo("c"),
+            mock_repo("d"),
+        ];
+        let ordered = vec!["c".to_string(), "a".to_string()];
+        let result: Vec<String> = reorder_repo_list(repos, &ordered)
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(result, vec!["c", "a", "b", "d"]);
+    }
+
+    #[test]
+    fn reorder_repo_list_ignores_duplicates_and_unknown_ids() {
+        let repos = vec![mock_repo("a"), mock_repo("b"), mock_repo("c")];
+        let ordered = vec![
+            "unknown".to_string(),
+            "b".to_string(),
+            "b".to_string(),
+            "c".to_string(),
+            "ghost".to_string(),
+        ];
+        let result: Vec<String> = reorder_repo_list(repos, &ordered)
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(result, vec!["b", "c", "a"]);
     }
 }

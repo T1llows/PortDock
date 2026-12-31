@@ -502,6 +502,38 @@ export function App() {
     }
   }
 
+  async function handleReorderRepos(orderedIds: string[]) {
+    const previousRepos = repositories;
+    const byId = new Map<string, TrackedRepo>();
+    for (const repo of previousRepos) {
+      byId.set(repo.id, repo);
+    }
+
+    const nextRepos: TrackedRepo[] = [];
+    for (const id of orderedIds) {
+      const repo = byId.get(id);
+      if (repo) {
+        nextRepos.push(repo);
+        byId.delete(id);
+      }
+    }
+    for (const remaining of byId.values()) {
+      nextRepos.push(remaining);
+    }
+
+    setRepositories(nextRepos);
+    try {
+      await api.reorderRepositories(orderedIds);
+    } catch (err) {
+      setRepositories(previousRepos);
+      pushToast({
+        kind: "error",
+        title: t("app.reorderRepoError"),
+        message: localizeBackendError(err, t, "app.reorderRepoError"),
+      });
+    }
+  }
+
   async function handleCheckUpdates(id: string) {
     setCheckingId(id);
     setStatusByRepo((prev) => ({ ...prev, [id]: null }));
@@ -1057,6 +1089,7 @@ export function App() {
         onSearchChange={setSearchQuery}
         onOpenHome={openHome}
         onSelectRepo={openRepo}
+        onReorderRepos={(orderedIds) => void handleReorderRepos(orderedIds)}
         onOpenExplore={() => {
           setShowExplore(true);
           setShowSettings(false);

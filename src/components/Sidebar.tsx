@@ -1,7 +1,16 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   ChevronRight,
   Compass,
+  GripVertical,
   Home,
   List,
   ListTree,
@@ -15,6 +24,7 @@ import type { TrackedRepo } from "../types";
 import {
   SIDEBAR_PLATFORM_ORDER,
   getProviderDisplayInfo,
+  getSidebarPlatformGroupId,
   groupReposByPlatform,
   type SidebarPlatformGroupId,
 } from "../utils/providers";
@@ -51,6 +61,49 @@ function loadCollapsedGroups(): Set<SidebarPlatformGroupId> {
   }
 }
 
+interface DragSession {
+  repoId: string;
+  groupId: SidebarPlatformGroupId | null;
+  startX: number;
+  startY: number;
+  active: boolean;
+}
+
+interface DragState {
+  draggedId: string;
+  groupId: SidebarPlatformGroupId | null;
+  overId: string | null;
+  position: "before" | "after" | null;
+}
+
+const DRAG_THRESHOLD_PX = 5;
+const AUTOSCROLL_EDGE_PX = 28;
+const AUTOSCROLL_STEP_PX = 6;
+
+function moveItemBeforeOrAfter<T extends { id: string }>(
+  items: T[],
+  draggedId: string,
+  targetId: string,
+  position: "before" | "after",
+): T[] {
+  const fromIdx = items.findIndex((item) => item.id === draggedId);
+  const toIdx = items.findIndex((item) => item.id === targetId);
+  if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return items;
+
+  const next = [...items];
+  const [moved] = next.splice(fromIdx, 1);
+  const insertAt =
+    position === "before"
+      ? fromIdx < toIdx
+        ? toIdx - 1
+        : toIdx
+      : fromIdx < toIdx
+        ? toIdx
+        : toIdx + 1;
+  next.splice(insertAt, 0, moved);
+  return next;
+}
+
 interface SidebarProps {
   repositories: TrackedRepo[];
   selectedId: string | null;
@@ -62,6 +115,7 @@ interface SidebarProps {
   onSearchChange: (value: string) => void;
   onOpenHome: () => void;
   onSelectRepo: (id: string) => void;
+  onReorderRepos: (orderedIds: string[]) => void;
   onOpenExplore: () => void;
   onOpenAddModal: () => void;
   onOpenSettings: () => void;
@@ -79,6 +133,7 @@ export function Sidebar({
   onSearchChange,
   onOpenHome,
   onSelectRepo,
+  onReorderRepos,
   onOpenExplore,
   onOpenAddModal,
   onOpenSettings,
@@ -89,6 +144,98 @@ export function Sidebar({
   const [collapsedGroups, setCollapsedGroups] = useState<
     Set<SidebarPlatformGroupId>
   >(loadCollapsedGroups);
+  const [dragState, setDragState] = useState<DragState | null>(null);
+
+  const navRef = useRef<HTMLElement | null>(null);
+  const dragSessionRef = useRef<DragSession | null>(null);
+  const dragStateRef = useRef<DragState | null>(null);
+  const suppressClickRef = useRef(false);
+  const cleanupListenersRef = useRef<(() => void) | null>(null);
+  const repositoriesRef = useRef(repositories);
+  const onReorderReposRef = useRef(onReorderRepos);
+
+  useEffect(() => {
+    repositoriesRef.current = repositories;
+  }, [repositories]);
+
+  useEffect(() => {
+    onReorderReposRef.current = onReorderRepos;
+  }, [onReorderRepos]);
+
+  const endDrag = useCallback((shouldCommit: boolean) => {
+    const session = dragSessionRef.current;
+    const currentDrag = dragStateRef.current;
+
+    if (cleanupListenersRef.current) {
+      cleanupListenersRef.current();
+      cleanupListenersRef.current = null;
+    }
+
+    document.body.classList.remove("is-sidebar-dragging");
+    dragSessionRef.current = null;
+    dragStateRef.current = null;
+    setDragState(null);
+
+    if (session?.active) {
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    }
+
+    if (
+      shouldCommit &&
+      session?.active &&
+      currentDrag?.overId &&
+      currentDrag.position
+    ) {
+      const currentRepos = repositoriesRef.current;
+      let nextRepos: TrackedRepo[];
+
+      if (currentDrag.groupId === null) {
+        nextRepos = moveItemBeforeOrAfter(
+          currentRepos,
+          currentDrag.draggedId,
+          currentDrag.overId,
+          currentDrag.position,
+        );
+      } else {
+        const groupId = currentDrag.groupId;
+        const indices: number[] = [];
+        const groupItems: TrackedRepo[] = [];
+        currentRepos.forEach((repo, idx) => {
+          if (getSidebarPlatformGroupId(repo) === groupId) {
+            indices.push(idx);
+            groupItems.push(repo);
+          }
+        });
+
+        const reorderedGroup = moveItemBeforeOrAfter(
+          groupItems,
+          currentDrag.draggedId,
+          currentDrag.overId,
+          currentDrag.position,
+        );
+
+        nextRepos = [...currentRepos];
+        indices.forEach((repoIdx, i) => {
+          nextRepos[repoIdx] = reorderedGroup[i];
+        });
+      }
+
+      const changed = nextRepos.some(
+        (repo, idx) => repo.id !== currentRepos[idx].id,
+      );
+      if (changed) {
+        onReorderReposRef.current(nextRepos.map((repo) => repo.id));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      endDrag(false);
+    };
+  }, [endDrag]);
 
   useEffect(() => {
     try {
@@ -111,6 +258,162 @@ export function Sidebar({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
+
+  useEffect(() => {
+    if (isSearching) {
+      endDrag(false);
+    }
+  }, [isSearching, endDrag]);
+
+  useEffect(() => {
+    endDrag(false);
+  }, [isGrouped, endDrag]);
+
+  const handleItemPointerDown = useCallback(
+    (
+      e: ReactPointerEvent<HTMLButtonElement>,
+      repoId: string,
+      groupId: SidebarPlatformGroupId | null,
+      canDrag: boolean,
+    ) => {
+      if (!canDrag || e.button !== 0 || !e.isPrimary) return;
+
+      endDrag(false);
+      suppressClickRef.current = false;
+
+      dragSessionRef.current = {
+        repoId,
+        groupId,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+      };
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        const session = dragSessionRef.current;
+        if (!session) return;
+
+        if (!session.active) {
+          const dist = Math.hypot(
+            moveEvent.clientX - session.startX,
+            moveEvent.clientY - session.startY,
+          );
+          if (dist < DRAG_THRESHOLD_PX) return;
+
+          session.active = true;
+          suppressClickRef.current = true;
+          window.getSelection()?.removeAllRanges();
+          document.body.classList.add("is-sidebar-dragging");
+
+          const initial: DragState = {
+            draggedId: session.repoId,
+            groupId: session.groupId,
+            overId: null,
+            position: null,
+          };
+          dragStateRef.current = initial;
+          setDragState(initial);
+        }
+
+        const navEl = navRef.current;
+        if (!navEl) return;
+
+        const navRect = navEl.getBoundingClientRect();
+        if (moveEvent.clientY < navRect.top + AUTOSCROLL_EDGE_PX) {
+          navEl.scrollTop -= AUTOSCROLL_STEP_PX;
+        } else if (moveEvent.clientY > navRect.bottom - AUTOSCROLL_EDGE_PX) {
+          navEl.scrollTop += AUTOSCROLL_STEP_PX;
+        }
+
+        const scopeKey = session.groupId ?? "flat";
+        const candidates = Array.from(
+          navEl.querySelectorAll<HTMLElement>(
+            `[data-repo-group="${scopeKey}"]`,
+          ),
+        );
+        if (candidates.length <= 1) return;
+
+        const draggedIdx = candidates.findIndex(
+          (el) => el.dataset.repoId === session.repoId,
+        );
+
+        let overEl: HTMLElement | null = null;
+        let position: "before" | "after" | null = null;
+        let insertionIdx = candidates.length;
+
+        for (let i = 0; i < candidates.length; i++) {
+          const rect = candidates[i].getBoundingClientRect();
+          const midpoint = rect.top + rect.height / 2;
+          if (moveEvent.clientY < midpoint) {
+            overEl = candidates[i];
+            position = "before";
+            insertionIdx = i;
+            break;
+          }
+        }
+
+        if (!overEl) {
+          overEl = candidates[candidates.length - 1];
+          position = "after";
+          insertionIdx = candidates.length;
+        }
+
+        let nextOverId: string | null = overEl.dataset.repoId ?? null;
+        let nextPosition: "before" | "after" | null = position;
+
+        if (
+          draggedIdx !== -1 &&
+          (insertionIdx === draggedIdx || insertionIdx === draggedIdx + 1)
+        ) {
+          nextOverId = null;
+          nextPosition = null;
+        }
+
+        const prev = dragStateRef.current;
+        if (
+          !prev ||
+          prev.overId !== nextOverId ||
+          prev.position !== nextPosition
+        ) {
+          const nextState: DragState = {
+            draggedId: session.repoId,
+            groupId: session.groupId,
+            overId: nextOverId,
+            position: nextPosition,
+          };
+          dragStateRef.current = nextState;
+          setDragState(nextState);
+        }
+      };
+
+      const handlePointerUp = () => {
+        endDrag(true);
+      };
+
+      const handlePointerCancel = () => {
+        endDrag(false);
+      };
+
+      const handleKeyDown = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key === "Escape") {
+          endDrag(false);
+        }
+      };
+
+      window.addEventListener("pointermove", handlePointerMove);
+      window.addEventListener("pointerup", handlePointerUp);
+      window.addEventListener("pointercancel", handlePointerCancel);
+      window.addEventListener("keydown", handleKeyDown);
+
+      cleanupListenersRef.current = () => {
+        window.removeEventListener("pointermove", handlePointerMove);
+        window.removeEventListener("pointerup", handlePointerUp);
+        window.removeEventListener("pointercancel", handlePointerCancel);
+        window.removeEventListener("keydown", handleKeyDown);
+      };
+    },
+    [endDrag],
+  );
 
   const filtered = useMemo(
     () =>
@@ -147,8 +450,15 @@ export function Sidebar({
     index: number,
     inGroup: boolean,
     isFocusable: boolean,
+    groupId: SidebarPlatformGroupId | null,
+    canDrag: boolean,
   ) => {
     const isSelected = !showSettings && !showExplore && repo.id === selectedId;
+    const isDraggingThis = dragState?.draggedId === repo.id;
+    const isDropBefore =
+      dragState?.overId === repo.id && dragState.position === "before";
+    const isDropAfter =
+      dragState?.overId === repo.id && dragState.position === "after";
     const providerInfo = getProviderDisplayInfo(repo);
     const showProviderMeta = !inGroup || providerInfo.isCustomHost;
     const providerLabel = inGroup ? providerInfo.host : providerInfo.fullLabel;
@@ -157,16 +467,45 @@ export function Sidebar({
         ? `provider-${providerInfo.variant}`
         : "";
 
+    const itemClasses = [
+      "repo-item",
+      isSelected ? "active" : "",
+      canDrag ? "is-draggable" : "",
+      isDraggingThis ? "is-dragging" : "",
+      isDropBefore ? "drop-before" : "",
+      isDropAfter ? "drop-after" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     return (
       <button
         key={repo.id}
         type="button"
-        className={`repo-item ${isSelected ? "active" : ""}`}
-        onClick={() => onSelectRepo(repo.id)}
+        className={itemClasses}
+        data-repo-id={repo.id}
+        data-repo-group={groupId ?? "flat"}
+        onPointerDown={(e) => handleItemPointerDown(e, repo.id, groupId, canDrag)}
+        onClick={() => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          onSelectRepo(repo.id);
+        }}
         style={{ "--i": Math.min(index, 12) } as CSSProperties}
         aria-current={isSelected ? "true" : undefined}
         tabIndex={isFocusable ? undefined : -1}
       >
+        {canDrag && (
+          <span
+            className="repo-drag-handle"
+            aria-hidden="true"
+            title={t("sidebar.dragHandleTitle")}
+          >
+            <GripVertical size={12} />
+          </span>
+        )}
         <div className="repo-item-top">
           <span className="repo-alias">{repo.alias}</span>
           {showProviderMeta && (
@@ -303,7 +642,11 @@ export function Sidebar({
         </button>
       </div>
 
-      <nav className="repo-list" aria-label={t("sidebar.reposAria")}>
+      <nav
+        ref={navRef}
+        className={`repo-list ${dragState ? "is-dragging" : ""}`}
+        aria-label={t("sidebar.reposAria")}
+      >
         {filtered.length === 0 ? (
           <p className="empty-list">
             {repositories.length === 0
@@ -374,7 +717,14 @@ export function Sidebar({
                   >
                     <div className="repo-group-inner">
                       {group.items.map((repo, index) =>
-                        renderRepoItem(repo, index, true, isExpanded),
+                        renderRepoItem(
+                          repo,
+                          index,
+                          true,
+                          isExpanded,
+                          group.meta.id,
+                          !isSearching && group.items.length > 1,
+                        ),
                       )}
                     </div>
                   </div>
@@ -383,7 +733,16 @@ export function Sidebar({
             })}
           </div>
         ) : (
-          filtered.map((repo, index) => renderRepoItem(repo, index, false, true))
+          filtered.map((repo, index) =>
+            renderRepoItem(
+              repo,
+              index,
+              false,
+              true,
+              null,
+              !isSearching && filtered.length > 1,
+            ),
+          )
         )}
       </nav>
 

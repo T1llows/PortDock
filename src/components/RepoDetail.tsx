@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  GitCompareArrows,
   History,
   Loader2,
   Package,
@@ -43,6 +44,7 @@ import {
 } from "../utils/providers";
 import { AssetRow, type AssetScanState } from "./AssetRow";
 import { MarkdownViewer } from "./MarkdownViewer";
+import { ReleaseCompareModal } from "./ReleaseCompareModal";
 
 type DetailTab = "release" | "readme" | "history";
 
@@ -150,6 +152,7 @@ export function RepoDetail({
     {},
   );
   const [filterUpdating, setFilterUpdating] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
 
   // Reset tab and transient states when switching to another repository.
   useEffect(() => {
@@ -158,6 +161,7 @@ export function RepoDetail({
     setReadmeError(null);
     setReadmeStatus(null);
     setScanByAsset({});
+    setCompareOpen(false);
   }, [repo.id]);
 
   // Load README automatically when opening the README tab (uses local cache first).
@@ -500,6 +504,7 @@ export function RepoDetail({
   const releaseMarkdownUrls = activeRelease
     ? getReleaseMarkdownUrls(repo, activeRelease.tagName)
     : null;
+  const canCompare = repo.cachedReleases.length >= 2;
 
   return (
     <section className="detail-panel anim-switch-port">
@@ -515,6 +520,17 @@ export function RepoDetail({
             </span>
             {repo.hasUpdate && (
               <span className="badge badge-update">{t("detail.newUpdate")}</span>
+            )}
+            {repo.hasUpdate && repo.installedVersion && canCompare && (
+              <button
+                type="button"
+                className="btn-compare-inline"
+                onClick={() => setCompareOpen(true)}
+                title={t("compare.viewChangesTitle")}
+              >
+                <GitCompareArrows size={13} aria-hidden="true" />
+                {t("compare.viewChanges")}
+              </button>
             )}
           </div>
           <p className="detail-slug">
@@ -1216,7 +1232,20 @@ export function RepoDetail({
               )}
             </div>
           ) : (
-            <div className="releases-list">
+            <>
+              <div className="history-toolbar">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={!canCompare}
+                  onClick={() => setCompareOpen(true)}
+                  title={!canCompare ? t("compare.compareNeedTwo") : undefined}
+                >
+                  <GitCompareArrows size={14} aria-hidden="true" />
+                  {t("compare.compareVersions")}
+                </button>
+              </div>
+              <div className="releases-list">
               {visibleReleases.map((release) => {
                 const isInstalled =
                   repo.installedVersion !== null &&
@@ -1315,8 +1344,17 @@ export function RepoDetail({
                 );
               })}
             </div>
+            </>
           )}
         </div>
+      )}
+
+      {compareOpen && canCompare && (
+        <ReleaseCompareModal
+          repo={repo}
+          releases={repo.cachedReleases}
+          onClose={() => setCompareOpen(false)}
+        />
       )}
     </section>
   );

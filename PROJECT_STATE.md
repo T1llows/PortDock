@@ -166,6 +166,7 @@ pub trait ReleaseProvider: Send + Sync {
 | `add_repository` | `input: String`, `alias?: String`, `provider?: String`, `baseUrl?: String` | `TrackedRepo` | Parsea `owner/repo` o URL completa, detecta/valida proveedor y `baseUrl`, y persiste el repo. |
 | `update_repository` | `id: String`, `input: String`, `alias?: String`, `provider?: String`, `baseUrl?: String` | `TrackedRepo` | Edita alias, proveedor, `baseUrl` o `owner/repo`; limpia caché si cambian las coordenadas. |
 | `remove_repository` | `id: String` | `()` | Elimina un repositorio de la lista local. |
+| `reorder_repositories` | `orderedIds: Vec<String>` | `Vec<TrackedRepo>` | Reordena `repositories` de forma atómica respetando `orderedIds` y preservando al final cualquier ID omitido. |
 | `check_repo_updates` | `id: String` | `CheckUpdateResponse` | Consulta releases usando `ETag`/`If-None-Match` y actualiza caché local. |
 | `check_all_updates` | — | `Vec<CheckAllItem>` | Consulta actualizaciones para todos los repositorios registrados. |
 | `set_installed_version` | `id: String`, `version?: String` | `TrackedRepo` | Marca/desmarca la versión instalada y recalcula `hasUpdate`. |
@@ -735,4 +736,70 @@ npm run tauri build
 - **Verificación:**
   - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.96s`)
   - Búsqueda de `\bport\b|\bports\b` en `src/i18n/es.ts` y `src/i18n/en.ts`: ✅ 0 coincidencias
+  - **Sin `git push`.**
+
+## 25. Reordenamiento vertical Drag & Drop en la Sidebar
+
+- **Backend Rust (`src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`):**
+  - Nuevo comando Tauri `reorder_repositories(ordered_ids: Vec<String>) -> Result<Vec<TrackedRepo>, String>` registrado en `lib.rs` y expuesto en `src/api/tauri.ts` (`api.reorderRepositories`).
+  - Helper puro `reorder_repo_list` que respeta el orden de `ordered_ids`, ignora duplicados/IDs desconocidos y preserva al final cualquier repositorio omitido en su orden original antes de guardar atómicamente en `portdock_state.json`.
+  - 3 nuevos tests unitarios en `commands::tests` (`reorder_repo_list_handles_full_reorder`, `reorder_repo_list_preserves_omitted_ids_at_end`, `reorder_repo_list_ignores_duplicates_and_unknown_ids`).
+- **Frontend — Pointer Events DnD (`src/components/Sidebar.tsx`, `src/App.tsx`):**
+  - Arrastre vertical fluido con Pointer Events (sin ghost HTML5 del navegador), umbral de `5px` (`> 4px`) para no disparar el clic de selección al arrastrar, soporte de cancelación con `Escape` y auto-scroll suave cerca de los bordes de la lista.
+  - En vista agrupada por plataforma reordena ítems dentro de su mismo grupo (preservando las posiciones relativas de los demás grupos en el store); en vista de lista simple reordena toda la lista.
+  - Desactivado automáticamente mientras hay una búsqueda activa en el filtro de la sidebar.
+  - Actualización optimista en `App.tsx` con rollback y toast de error si falla la persistencia en Rust.
+- **Estilos, animaciones e i18n (`src/styles/app.css`, `src/styles/animations.css`, `src/i18n/*`):**
+  - Icono sutil `GripVertical` al hacer hover/focus, cursor `grab` / `grabbing`, reducción de opacidad (`0.45`) en la tarjeta arrastrada y línea indicadora de `2px` (`var(--color-primary)`) arriba/abajo de la tarjeta destino.
+  - Transiciones respetando `.app-paused` y `prefers-reduced-motion`; `0` colores hexadecimales literales fuera de `theme.css`.
+  - Nuevas claves `sidebar.dragHandleTitle` y `app.reorderRepoError` en `es.ts` y `en.ts`.
+- **Verificación:**
+  - `cargo check --manifest-path src-tauri\Cargo.toml --all-targets` (VS 18 BuildTools): ✅ OK
+  - `cargo test --manifest-path src-tauri\Cargo.toml --lib commands::tests`: ✅ **5 passed, 0 failed**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`5.39s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - **Sin `git push`.**
+
+## 26. Comparador local de versiones / cambios
+
+- **Motor local puro (`src/utils/releaseDiff.ts`):**
+  - Módulo TypeScript sin dependencias externas ni llamadas de red.
+  - Exporta `normalizeReleaseTag`, `sortReleasesChronological`, `pickDefaultCompareTags` y `compareReleases`.
+  - Calcula el rango cronológico de releases intermedias, cantidad de versiones de salto, días transcurridos entre `publishedAt`, orden invertido (`isReversed`) y versión idéntica (`isSameVersion`).
+  - Extrae ítems/bullets Markdown de los `body` (ignorando bloques de código cercados y comentarios HTML), limpia enlaces/ruido (`Full Changelog`, URLs solas, referencias de PR/commit), deduplica y clasifica con heurística bilingüe ES/EN en 4 categorías (`breaking`, `features`, `fixes`, `improvements`) respetando encabezados y prefijos tipo conventional commits.
+  - Compara assets entre `fromTag` y `toTag` (nuevos, eliminados y variaciones de tamaño con emparejamiento exacto y normalizado sin versión) y diferencias de compatibilidad para Minecraft (`loaders` y `gameVersions`).
+- **Modal `src/components/ReleaseCompareModal.tsx`:**
+  - Estilo Carbon/Linear con `useExitTransition`, cierre con `Escape` o clic en el fondo, y solo iconos minimalistas de `lucide-react` (sin emojis).
+  - Cabecera con selectores `Desde` / `Hasta`, botón para invertir orden y preselección automática (`Instalada → Más reciente` si aplica, si no `Penúltima → Más reciente`).
+  - Resumen superior en pills (`X versiones · Y días`, `+N novedades`, `+M correcciones`, cambios importantes/mejoras), secciones sobrias solo para categorías con elementos (mostrando el tag de origen cuando el salto abarca varias versiones), sección compacta de cambios en archivos y compatibilidad, y toggle **"Ver notas originales"** con `MarkdownViewer`.
+- **Integración discreta en `src/components/RepoDetail.tsx`:**
+  - Botón inline **"Ver cambios"** (`GitCompareArrows`) junto al badge de actualización cuando `hasUpdate`, `installedVersion` y al menos 2 releases están disponibles.
+  - Botón **"Comparar versiones"** en la barra superior de la pestaña **Historial de releases** (habilitado con ≥ 2 releases).
+- **Estilos, animaciones e i18n (`src/styles/app.css`, `src/styles/animations.css`, `src/i18n/types.ts`, `es.ts`, `en.ts`):**
+  - Nuevas claves `compare.*` en ES/EN con pluralización real (`*One` / `*Many`).
+  - Solo tokens de `src/styles/theme.css` (`0` hex literales en `app.css` y `animations.css`), layout fluido con `flex-wrap: wrap` / `min-width: 0` / `overflow-wrap: anywhere` y respeto completo de `.app-paused` y `prefers-reduced-motion`.
+- **Verificación:**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`5.76s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
+  - **Sin `git push`.**
+
+### Refinamiento de precisión y ruido en el comparador (`releaseDiff.ts`, `ReleaseCompareModal.tsx`)
+
+- **Eliminación de boilerplate y secciones no-changelog (`src/utils/releaseDiff.ts`):**
+  - `extractBaselineKeys` normaliza líneas y bullets del cuerpo base (`fromRelease` en orden normal / `toRelease` si está invertido) y excluye automáticamente cualquier ítem repetido en las releases nuevas.
+  - Seguimiento de secciones ignoradas con jerarquía de encabezados (`ignoredSectionLevel` para `#`–`######` y sub-encabezados en negrita) que descarta donaciones/apoyo (`donate`, `donation`, `support`, `sponsor`, `funding`, `pix`, `ko-fi`, `patreon`, `paypal`, `apoy`, `donac`) —preservando encabezados de cambios como `Added Controller Support`— y secciones de instalación/links/créditos (`install`, `how to`, `usage`, `requirement`, `prerequisite`, `download`, `links`, `community`, `discord`, `credits`, `thanks`, `acknowledg`, `checksum`, `sha256`, `instruc`, `requisit`, `descarg`, `crédit`, `new contributors`).
+  - Filtro de ruido por línea aplicado tanto al texto crudo (antes de quitar URLs) como al texto limpio: descarta `ko-fi.com`, `patreon.com`, `paypal`, `buymeacoffee`, `discord.gg`, `t.me/`, `opencollective`, `chave aleatória`, `\bpix\b`, etiquetas vacías terminadas en `:`, `Full Changelog:` y líneas con menos de **10** caracteres útiles.
+- **Clasificación en 2 prioridades sin falsos positivos:**
+  - Encabezados genéricos envoltorio (`What's Changed`, `Changelog`, `Release Notes`, etc.) devuelven `null` para evaluar la intención por línea.
+  - **Prioridad 1:** encabezados claros del autor (`breaking`, `features`, `fixes`, `other`). Override explícito: si un bullet empieza por `fix` / `crash fix` / `corregido` / `arreglado`, siempre se clasifica en **Correcciones**.
+  - **Prioridad 2:** intención estricta al inicio o contexto fuerte del texto (`fix` antes que `features` para evitar falsos positivos).
+  - Categoría residual renombrada de `improvements` a **`other`** (**"Otros cambios"** / **"Other changes"**).
+- **Límite colapsable y estilos (`src/components/ReleaseCompareModal.tsx`, `src/styles/app.css`, `src/styles/animations.css`, `src/i18n/*`):**
+  - Cada categoría con más de **6 ítems** muestra los primeros 6 y un botón sutil **Ver X más** / **Mostrar menos** (reseteado al cambiar `fromTag` o `toTag`).
+  - Nuevas claves i18n `compare.pillOtherOne/Many`, `compare.catOther`, `compare.showMore` y `compare.showLess` en ES/EN.
+  - Clases `.compare-pill.is-other`, `.compare-section.is-other` y `.compare-expand-btn` usando solo `var(--token)` (`0` hex literales).
+- **Verificación:**
+  - Smoke tests con `esbuild` + `node`: ✅ OK (boilerplate, donaciones/sub-encabezados, `ko-fi`, `pix` vs `pixel`, `What's Changed`, `Added Controller Support`, `crash fix` override, etiquetas con `:`, `< 10` caracteres y categoría residual `other`).
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.59s`)
+  - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
   - **Sin `git push`.**

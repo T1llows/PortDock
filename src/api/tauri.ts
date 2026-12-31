@@ -56,6 +56,10 @@ export const api = {
     return invoke<void>("remove_repository", { id });
   },
 
+  reorderRepositories(orderedIds: string[]): Promise<TrackedRepo[]> {
+    return invoke<TrackedRepo[]>("reorder_repositories", { orderedIds });
+  },
+
   checkRepoUpdates(id: string): Promise<CheckUpdateResponse> {
     return invoke<CheckUpdateResponse>("check_repo_updates", { id });
   },
