@@ -24,6 +24,7 @@ use crate::providers::{
 use crate::storage::{AppSettings, TrackedRepo};
 
 pub const DOWNLOAD_PROGRESS_EVENT: &str = "download-progress";
+#[cfg(desktop)]
 const DEFAULT_BASE_FOLDER_NAME: &str = "PortDock_Ports";
 const EMIT_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -162,24 +163,53 @@ pub fn is_no_extract_minecraft_download(asset_name: &str, project_type: Option<&
     )
 }
 
-/// Returns `true` only for extractable `.zip` archives (explicitly excluding `.jar` and `.mrpack`).
-pub fn is_extractable_zip_asset(asset_name: &str) -> bool {
-    let lower = asset_name.trim().to_ascii_lowercase();
-    lower.ends_with(".zip") && !is_mod_package_asset(&lower)
+/// Returns `true` for Android application packages (`.apk`) that must never be auto-extracted.
+pub fn is_android_package_asset(asset_name: &str) -> bool {
+    asset_name.trim().to_ascii_lowercase().ends_with(".apk")
 }
 
-/// Resolves the default installation directory: `<Desktop>/PortDock_Ports`.
+/// Returns `true` when an asset must be saved verbatim without extraction
+/// and without removing sibling files (`.apk`, `.jar`, `.mrpack`, resource packs, shaders, modpacks).
+pub fn is_no_extract_asset(asset_name: &str, project_type: Option<&str>) -> bool {
+    is_android_package_asset(asset_name) || is_no_extract_minecraft_download(asset_name, project_type)
+}
+
+/// Returns `true` only for extractable `.zip` archives (explicitly excluding `.jar`, `.mrpack` and `.apk`).
+pub fn is_extractable_zip_asset(asset_name: &str) -> bool {
+    let lower = asset_name.trim().to_ascii_lowercase();
+    lower.ends_with(".zip") && !is_mod_package_asset(&lower) && !is_android_package_asset(&lower)
+}
+
+/// Resolves the default installation directory:
+/// - Desktop: `<Desktop>/PortDock_Ports`.
+/// - Mobile (Android/iOS): accessible download dir, falling back to `<app_data_dir>/downloads`.
 pub fn resolve_default_install_dir(app: &AppHandle) -> PathBuf {
-    if let Ok(desktop) = app.path().desktop_dir() {
-        return desktop.join(DEFAULT_BASE_FOLDER_NAME);
+    #[cfg(mobile)]
+    {
+        if let Ok(downloads) = app.path().download_dir() {
+            return downloads;
+        }
+        return app
+            .path()
+            .app_data_dir()
+            .or_else(|_| app.path().app_local_data_dir())
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join("downloads");
     }
-    if let Ok(home) = app.path().home_dir() {
-        return home.join("Desktop").join(DEFAULT_BASE_FOLDER_NAME);
+
+    #[cfg(desktop)]
+    {
+        if let Ok(desktop) = app.path().desktop_dir() {
+            return desktop.join(DEFAULT_BASE_FOLDER_NAME);
+        }
+        if let Ok(home) = app.path().home_dir() {
+            return home.join("Desktop").join(DEFAULT_BASE_FOLDER_NAME);
+        }
+        app.path()
+            .app_local_data_dir()
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join(DEFAULT_BASE_FOLDER_NAME)
     }
-    app.path()
-        .app_local_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir())
-        .join(DEFAULT_BASE_FOLDER_NAME)
 }
 
 /// Resolves the configured base installation directory, falling back to `<Desktop>/PortDock_Ports`.
@@ -196,7 +226,12 @@ pub fn resolve_base_install_dir(app: &AppHandle, settings: &AppSettings) -> Path
 /// Resolves the default Minecraft `mods` folder for the current OS.
 /// On Windows: `%APPDATA%\.minecraft\mods`.
 pub fn resolve_default_minecraft_mods_dir(app: &AppHandle) -> PathBuf {
-    #[cfg(target_os = "windows")]
+    #[cfg(mobile)]
+    {
+        resolve_default_install_dir(app).join("mods")
+    }
+
+    #[cfg(all(desktop, target_os = "windows"))]
     {
         if let Some(appdata) = std::env::var_os("APPDATA") {
             return PathBuf::from(appdata).join(".minecraft").join("mods");
@@ -211,15 +246,14 @@ pub fn resolve_default_minecraft_mods_dir(app: &AppHandle) -> PathBuf {
                 .join(".minecraft")
                 .join("mods");
         }
-        return app
-            .path()
+        app.path()
             .app_local_data_dir()
             .unwrap_or_else(|_| std::env::temp_dir())
             .join(".minecraft")
-            .join("mods");
+            .join("mods")
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(all(desktop, target_os = "macos"))]
     {
         if let Ok(home) = app.path().home_dir() {
             return home
@@ -228,10 +262,10 @@ pub fn resolve_default_minecraft_mods_dir(app: &AppHandle) -> PathBuf {
                 .join("minecraft")
                 .join("mods");
         }
-        return resolve_default_install_dir(app).join("mods");
+        resolve_default_install_dir(app).join("mods")
     }
 
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    #[cfg(all(desktop, not(target_os = "windows"), not(target_os = "macos")))]
     {
         if let Ok(home) = app.path().home_dir() {
             return home.join(".minecraft").join("mods");
@@ -719,8 +753,9 @@ pub async fn finalize_install(
     cancel_flag: Arc<AtomicBool>,
 ) -> Result<(String, Option<String>, bool, Option<String>), String> {
     let safe_asset_name = sanitize_path_segment(&pending.asset_name);
-    let preserve_siblings =
-        pending.preserve_sibling_files || is_mod_package_asset(&pending.asset_name);
+    let preserve_siblings = pending.preserve_sibling_files
+        || is_mod_package_asset(&pending.asset_name)
+        || is_android_package_asset(&pending.asset_name);
 
     // Handle backup safely: for Minecraft files (.jar / .mrpack / resourcepacks / shaders / modpacks),
     // only touch the previous file belonging to this project so sibling files in shared folders are preserved.
@@ -1019,6 +1054,17 @@ mod tests {
         assert!(is_extractable_zip_asset("my-port-win64.zip"));
         assert!(is_extractable_zip_asset("MY-PORT.ZIP"));
         assert!(!is_extractable_zip_asset("archive.tar.gz"));
+    }
+
+    #[test]
+    fn never_treats_apk_as_extractable_zip() {
+        assert!(is_android_package_asset("app-release.apk"));
+        assert!(is_android_package_asset("APP-RELEASE.APK"));
+        assert!(!is_android_package_asset("app-release.zip"));
+        assert!(is_no_extract_asset("app-release.apk", None));
+        assert!(is_no_extract_asset("app-release.APK", Some("repo")));
+        assert!(!is_extractable_zip_asset("app-release.apk"));
+        assert!(!is_extractable_zip_asset("APP-RELEASE.APK"));
     }
 
     #[test]

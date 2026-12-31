@@ -322,6 +322,8 @@ export interface TranslationSchema {
   "asset.sha512VerifiedTitle": string;
   "asset.shaUnavailable": string;
   "asset.shaUnavailableTitle": string;
+  "asset.apkBadge": string;
+  "asset.apkBadgeTitle": string;
 
   // SHA-256 mismatch modal
   "checksum.mismatchTitle": string;
@@ -427,6 +429,8 @@ export interface TranslationSchema {
   "settings.downloadsTitle": string;
   "settings.downloadsDescBefore": string;
   "settings.downloadsDescMid": string;
+  "settings.androidDownloadsTitle": string;
+  "settings.androidDownloadsDesc": string;
   "settings.baseDirLabel": string;
   "settings.resetDefaultDir": string;
   "settings.autoExtractTitle": string;
@@ -715,6 +719,17 @@ export interface TranslationSchema {
   "compare.showOriginalNotes": string;
   "compare.hideOriginalNotes": string;
   "compare.originalNotesEmpty": string;
+
+  // Mobile navigation
+  "mobile.nav.aria": string;
+  "mobile.nav.home": string;
+  "mobile.nav.projects": string;
+  "mobile.nav.explore": string;
+  "mobile.nav.settings": string;
+  "mobile.topBar.projectsTitle": string;
+  "mobile.topBar.backAria": string;
+  "mobile.topBar.addAria": string;
+  "mobile.topBar.refreshAria": string;
 }
 
 export type TranslationKey = keyof TranslationSchema;

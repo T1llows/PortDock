@@ -32,6 +32,7 @@ export interface ModFiltersPayload {
 
 interface AddRepoModalProps {
   initialRepo?: TrackedRepo | null;
+  isMobile?: boolean;
   onClose: () => void;
   onOpenExplore?: () => void;
   onSubmit: (payload: {
@@ -46,6 +47,7 @@ interface AddRepoModalProps {
 
 export function AddRepoModal({
   initialRepo = null,
+  isMobile = false,
   onClose,
   onOpenExplore,
   onSubmit,
@@ -355,7 +357,7 @@ export function AddRepoModal({
                     </select>
                   </label>
 
-                  {isEditing && (
+                  {isEditing && !isMobile && (
                     <label className="field">
                       <span>{t("repoModal.customInstallDirLabel")}</span>
                       <div className="token-input-row">

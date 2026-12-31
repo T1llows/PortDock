@@ -803,3 +803,53 @@ npm run tauri build
   - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`4.59s`)
   - Colores hex literales en `src/styles/app.css` y `src/styles/animations.css`: ✅ 0 coincidencias
   - **Sin `git push`.**
+
+## 27. Soporte multiplataforma Desktop + Android en el backend Rust (`src-tauri`)
+
+- **Dependencias condicionales (`src-tauri/Cargo.toml`):**
+  - `[dependencies]` base conserva el núcleo compatible con Android (`tauri` sin `tray-icon`, `tauri-plugin-notification`, `tauri-plugin-opener = "2"`, `reqwest` con `rustls-tls`, `tokio`, `serde`, `zip`, `sha2`, `async-trait`, `thiserror`, `uuid`, `chrono`).
+  - Movidas a `[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]`: `tauri` con feature `tray-icon`, `tauri-plugin-autostart`, `tauri-plugin-single-instance` y `rfd`.
+- **Aislamiento `#[cfg(desktop)]` y punto de entrada móvil (`src-tauri/src/lib.rs`, `src-tauri/src/background.rs`):**
+  - `#[cfg_attr(mobile, tauri::mobile_entry_point)]` activo sobre `pub fn run()`.
+  - Aislados bajo `#[cfg(desktop)]`: `tauri-plugin-single-instance`, `tauri-plugin-autostart`, `--minimized`, System Tray (`setup_tray`, `build_tray_menu`, `tray_labels`), `show_main_window` / `hide_main_window`, `handle_window_event` y la prevención de cierre en `RunEvent::ExitRequested`.
+  - `update_tray_language` mantiene un stub no-op en `#[cfg(mobile)]`.
+  - Registrado `tauri_plugin_opener::init()` y el nuevo comando `commands::get_platform_info`.
+- **Comandos seguros en móvil y `get_platform_info` (`src-tauri/src/commands.rs`):**
+  - Nuevo comando `get_platform_info() -> PlatformInfo` (`{ platform, isMobile }`).
+  - `open_external_url` migrado a `tauri_plugin_opener::OpenerExt` (compatible con Windows y Android); `open_downloaded_file` acepta `.mrpack`, `.zip`, `.jar` y `.apk` (usando `open_path` en móvil y el explorador del SO en escritorio).
+  - Comandos exclusivos de escritorio (`pick_directory`, `pick_executable_file`, `launch_repo_port`, `list_repo_executables`, `get_autostart`, `set_autostart`, `open_data_dir`, `open_repo_folder`) conservan su firma en `generate_handler!` y devuelven errores tipados claros o valores vacíos en `#[cfg(mobile)]`.
+  - `is_running_in_msix`, `open_path_in_os_explorer`, `collect_executables` e `is_executable_candidate` aislados bajo `#[cfg(desktop)]` (evitando compilar bloques `#[cfg(unix)]` de escritorio en Android).
+- **Rutas nativas y manejo de `.apk` en Android (`src-tauri/src/downloader.rs`):**
+  - En `#[cfg(mobile)]`, `resolve_default_install_dir` usa `app.path().download_dir()` con fallback a `<app_data_dir>/downloads` (nunca `<Desktop>/PortDock_Ports`).
+  - `resolve_default_minecraft_mods_dir` en móvil apunta a `<default_install_dir>/mods`.
+  - Nuevos helpers `is_android_package_asset` e `is_no_extract_asset`: los archivos `.apk` (además de `.jar`, `.mrpack`, resource packs, shaders y modpacks) **nunca** se descomprimen como `.zip`, preservan archivos hermanos y devuelven `savedFilePath`.
+  - Nuevo test unitario `never_treats_apk_as_extractable_zip`.
+- **Verificación:**
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (Windows MSVC VS 18 BuildTools): ✅ OK (0 warnings)
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **89 passed, 0 failed**
+  - `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --lib` (NDK 30): ✅ OK (0 warnings)
+  - **Sin `git commit` ni `git push`.**
+
+## 28. Adaptación móvil nativa para Android (`src/`)
+
+- **Detección de plataforma (`src/hooks/usePlatform.ts`, `src/types/index.ts`, `src/api/tauri.ts`, `index.html`):**
+  - Añadido tipo `PlatformInfo` y método `api.getPlatformInfo()` conectado al comando Tauri `get_platform_info`.
+  - Nuevo hook `usePlatform()` que combina `api.getPlatformInfo()` con fallback responsive `(max-width: 767.98px)` y User-Agent de Android, sincronizando `.platform-mobile` y `.platform-android` en `<html>`.
+  - Actualizado `<meta name="viewport">` en `index.html` con `viewport-fit=cover` para soportar `env(safe-area-inset-top)` y `env(safe-area-inset-bottom)`.
+- **Navegación nativa Android (`src/components/MobileTopBar.tsx`, `src/components/MobileBottomNav.tsx`, `src/App.tsx`):**
+  - En modo móvil se oculta la `TitleBar` de Windows y la barra de estado inferior (`.status-bar`).
+  - Nueva `MobileTopBar` compacta (`50px + env(safe-area-inset-top)`) con título de la vista, logo en Inicio, botón `← Atrás` en `RepoDetail` y acciones contextuales (`Refrescar` / `+ Agregar`).
+  - Nueva `MobileBottomNav` fija inferior (`env(safe-area-inset-bottom)`) con 4 destinos (`Inicio`, `Proyectos` con punto ámbar si hay actualizaciones pendientes, `Explorar`, `Ajustes`).
+  - En escritorio (`>= 768px`, `!isMobile`), `App.tsx` mantiene intacto el árbol JSX original.
+- **Adaptación de componentes e i18n (`Sidebar.tsx`, `RepoDetail.tsx`, `AssetRow.tsx`, `SettingsView.tsx`, `DownloadSetupModal.tsx`, `AddRepoModal.tsx`, `src/i18n/*`):**
+  - **Proyectos (`Sidebar.tsx`):** en modo `isMobileView` se muestra la lista agrupada por plataforma a ancho completo con buscador y toggle de vista, sin drag-and-drop de mouse (`GripVertical`) ni chrome de escritorio. Al abrir un repositorio entra con transición lateral `.mobile-detail-enter`.
+  - **RepoDetail & AssetRow:** en Android/móvil se ocultan el botón *Ejecutar* (`.exe`), el selector de ejecutable y *Abrir carpeta*; los archivos `.apk` se ordenan primero de forma estable y muestran el badge discreto `APK` con resaltado usando únicamente tokens de `theme.css`, manteniendo VirusTotal, verificación SHA-256/512 y Comparar versiones 100% funcionales.
+  - **Ajustes (`SettingsView.tsx`):** en móvil se ocultan la categoría *Segundo plano y bandeja del sistema* (incluyendo *Iniciar con Windows* sin consultar `api.getAutostart()`), el botón *Esc*, las carpetas de Minecraft PC, las carpetas personalizadas por repositorio y el botón *Abrir carpeta*. Se muestra la carpeta de descargas de Android y se mantienen intactos **Idioma**, **Apariencia (temas + colores)**, **VirusTotal**, **Verificación SHA-256/512**, **Tokens por proveedor** y **Acerca de**.
+  - **Modales (`DownloadSetupModal.tsx`, `AddRepoModal.tsx`, `mobile.css`):** ocultados los selectores de carpeta de PC (`api.pickDirectory`) en móvil; todos los modales se presentan como **Bottom Sheets** anclados abajo con bordes redondeados superiores (`16px 16px 0 0`), tirador visual e insets seguros.
+  - **Estilos modulares (`src/styles/mobile.css` importado en `src/main.tsx`):** todas las reglas encapsuladas bajo `.platform-mobile`, usando únicamente `var(--token)` de `theme.css` (`0` hex literales), áreas táctiles mínimas de `40–44px`, scroll horizontal suave sin barras visibles y soporte para `prefers-reduced-motion` y `.app-paused`.
+  - **i18n (`src/i18n/types.ts`, `es.ts`, `en.ts`):** añadidas claves `mobile.nav.*`, `mobile.topBar.*`, `settings.androidDownloads*` y `asset.apkBadge*`.
+- **Verificación:**
+  - `npx.cmd tsc --noEmit && npm.cmd run build`: ✅ OK (`5.45s`, `1916` módulos transformados)
+  - Búsqueda de colores hex literales en `src/styles/mobile.css`, `src/styles/app.css` y `src/styles/animations.css`: ✅ `0` coincidencias
+  - `git diff --stat`: `src/styles/app.css` y `src/styles/animations.css` sin modificar (escritorio `>= 768px` intacto)
+  - **Sin `git push`.**

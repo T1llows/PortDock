@@ -1,21 +1,27 @@
 use chrono::Utc;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+#[cfg(desktop)]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(desktop)]
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::archive::sanitize_path_segment;
 use crate::downloader::{
-    dir_has_contents, download_and_install, finalize_install, is_no_extract_minecraft_download,
+    dir_has_contents, download_and_install, finalize_install, is_no_extract_asset,
     resolve_base_install_dir, resolve_default_install_dir, resolve_default_minecraft_modpacks_dir,
-    resolve_default_minecraft_mods_dir, resolve_effective_project_type, resolve_repo_install_dir,
+    resolve_default_minecraft_mods_dir, resolve_effective_project_type,
     resolve_repo_install_dir_for_asset, DownloadOutcome, DownloadRequest, DownloadResult,
     InstallStrategy, PendingChecksumInstall,
 };
+#[cfg(desktop)]
+use crate::downloader::resolve_repo_install_dir;
 use crate::providers::{
     infer_project_type_from_coords, parse_repo_input, FetchReadmeResult, FetchReleasesResult,
     ProviderKind, ProviderRegistry, ReadmeInfo, ReleaseInfo,
@@ -64,6 +70,21 @@ pub struct ReadmeResponse {
     pub readme: Option<ReadmeInfo>,
     pub not_modified: bool,
     pub from_cache: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformInfo {
+    pub platform: String,
+    pub is_mobile: bool,
+}
+
+#[tauri::command]
+pub fn get_platform_info() -> PlatformInfo {
+    PlatformInfo {
+        platform: std::env::consts::OS.to_string(),
+        is_mobile: cfg!(mobile),
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -697,7 +718,7 @@ pub async fn fetch_repo_readme(
 }
 
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
+pub fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if trimmed.is_empty()
         || (!trimmed.starts_with("https://") && !trimmed.starts_with("http://"))
@@ -706,25 +727,9 @@ pub fn open_external_url(url: String) -> Result<(), String> {
         return Err("URL externa no válida o protocolo no permitido.".to_string());
     }
 
-    #[cfg(target_os = "windows")]
-    Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", trimmed])
-        .spawn()
-        .map_err(|e| format!("No se pudo abrir el enlace externo: {e}"))?;
-
-    #[cfg(target_os = "macos")]
-    Command::new("open")
-        .arg(trimmed)
-        .spawn()
-        .map_err(|e| format!("No se pudo abrir el enlace externo: {e}"))?;
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    Command::new("xdg-open")
-        .arg(trimmed)
-        .spawn()
-        .map_err(|e| format!("No se pudo abrir el enlace externo: {e}"))?;
-
-    Ok(())
+    app.opener()
+        .open_url(trimmed, None::<&str>)
+        .map_err(|e| format!("No se pudo abrir el enlace externo: {e}"))
 }
 
 #[tauri::command]
@@ -896,7 +901,7 @@ pub fn save_appearance(
     Ok(normalized)
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(desktop, target_os = "windows"))]
 fn is_running_in_msix() -> bool {
     #[link(name = "kernel32")]
     extern "system" {
@@ -912,41 +917,55 @@ fn is_running_in_msix() -> bool {
     rc != APPMODEL_ERROR_NO_PACKAGE
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(all(desktop, not(target_os = "windows")))]
 fn is_running_in_msix() -> bool {
     false
 }
 
 #[tauri::command]
-pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
-    if is_running_in_msix() {
-        return Ok(false);
+pub fn get_autostart(_app: AppHandle) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        if is_running_in_msix() {
+            return Ok(false);
+        }
+        use tauri_plugin_autostart::ManagerExt;
+        _app.autolaunch()
+            .is_enabled()
+            .map_err(|e| format!("No se pudo consultar el inicio con el sistema: {e}"))
     }
-    use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch()
-        .is_enabled()
-        .map_err(|e| format!("No se pudo consultar el inicio con el sistema: {e}"))
+    #[cfg(mobile)]
+    {
+        Ok(false)
+    }
 }
 
 #[tauri::command]
-pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
-    if is_running_in_msix() {
-        return Err(
-            "En la versión de Microsoft Store (MSIX), el inicio con Windows se gestiona desde Configuración de Windows → Aplicaciones → Inicio."
-                .to_string(),
-        );
+pub fn set_autostart(_app: AppHandle, _enabled: bool) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        if is_running_in_msix() {
+            return Err(
+                "En la versión de Microsoft Store (MSIX), el inicio con Windows se gestiona desde Configuración de Windows → Aplicaciones → Inicio."
+                    .to_string(),
+            );
+        }
+        use tauri_plugin_autostart::ManagerExt;
+        let manager = _app.autolaunch();
+        let result = if _enabled {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
+        result.map_err(|e| format!("No se pudo cambiar el inicio con el sistema: {e}"))?;
+        manager
+            .is_enabled()
+            .map_err(|e| format!("No se pudo verificar el inicio con el sistema: {e}"))
     }
-    use tauri_plugin_autostart::ManagerExt;
-    let manager = app.autolaunch();
-    let result = if enabled {
-        manager.enable()
-    } else {
-        manager.disable()
-    };
-    result.map_err(|e| format!("No se pudo cambiar el inicio con el sistema: {e}"))?;
-    manager
-        .is_enabled()
-        .map_err(|e| format!("No se pudo verificar el inicio con el sistema: {e}"))
+    #[cfg(mobile)]
+    {
+        Err("El inicio automático con el sistema solo está disponible en escritorio.".to_string())
+    }
 }
 
 #[tauri::command]
@@ -1044,7 +1063,7 @@ pub fn check_existing_installation(
     );
     let preserve_siblings = asset_name.as_deref().is_some_and(|name| {
         let effective = resolve_effective_project_type(target, Some(name));
-        is_no_extract_minecraft_download(name, effective.as_deref())
+        is_no_extract_asset(name, effective.as_deref())
     });
     let exists = if is_mod_provider || preserve_siblings || target.installed_file_name.is_some() {
         target
@@ -1093,8 +1112,7 @@ pub async fn download_and_install_asset(
             resolve_repo_install_dir_for_asset(&app, &store.settings, target, Some(&asset_name));
         let target_install_dir_str = target_install_dir.to_string_lossy().to_string();
         let effective_project_type = resolve_effective_project_type(target, Some(&asset_name));
-        let no_extract_mc =
-            is_no_extract_minecraft_download(&asset_name, effective_project_type.as_deref());
+        let no_extract = is_no_extract_asset(&asset_name, effective_project_type.as_deref());
 
         let matched_release = target
             .cached_releases
@@ -1140,8 +1158,8 @@ pub async fn download_and_install_asset(
                 .settings
                 .resolve_token_for(&target.provider, &target.base_url),
             previous_installed_file,
-            preserve_sibling_files: no_extract_mc,
-            skip_extract: no_extract_mc,
+            preserve_sibling_files: no_extract,
+            skip_extract: no_extract,
         };
 
         (request, target.clone(), target_install_dir_str)
@@ -1348,6 +1366,7 @@ pub fn cancel_download(state: State<'_, AppState>, download_id: String) -> Resul
     Ok(())
 }
 
+#[cfg(desktop)]
 fn open_path_in_os_explorer(folder_to_open: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     Command::new("explorer")
@@ -1371,14 +1390,21 @@ fn open_path_in_os_explorer(folder_to_open: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn open_data_dir(state: State<'_, AppState>) -> Result<String, String> {
-    let data_dir = state.storage.data_dir().to_path_buf();
-    if !data_dir.exists() {
-        std::fs::create_dir_all(&data_dir)
-            .map_err(|e| format!("No se pudo crear la carpeta {}: {e}", data_dir.display()))?;
+pub fn open_data_dir(_state: State<'_, AppState>) -> Result<String, String> {
+    #[cfg(desktop)]
+    {
+        let data_dir = _state.storage.data_dir().to_path_buf();
+        if !data_dir.exists() {
+            std::fs::create_dir_all(&data_dir)
+                .map_err(|e| format!("No se pudo crear la carpeta {}: {e}", data_dir.display()))?;
+        }
+        open_path_in_os_explorer(&data_dir)?;
+        Ok(data_dir.to_string_lossy().to_string())
     }
-    open_path_in_os_explorer(&data_dir)?;
-    Ok(data_dir.to_string_lossy().to_string())
+    #[cfg(mobile)]
+    {
+        Err("Abrir carpetas del sistema no está disponible en dispositivos móviles.".to_string())
+    }
 }
 
 #[tauri::command]
@@ -1391,7 +1417,7 @@ pub fn clear_virustotal_cache(state: State<'_, AppState>) -> Result<usize, Strin
 }
 
 #[tauri::command]
-pub fn open_downloaded_file(path: String) -> Result<(), String> {
+pub fn open_downloaded_file(app: AppHandle, path: String) -> Result<(), String> {
     let file_path = PathBuf::from(path.trim());
     if !file_path.is_file() {
         return Err("El archivo descargado no existe.".to_string());
@@ -1400,45 +1426,65 @@ pub fn open_downloaded_file(path: String) -> Result<(), String> {
         .extension()
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase());
-    if !matches!(ext.as_deref(), Some("mrpack" | "zip" | "jar")) {
-        return Err("Solo se permiten paquetes .mrpack, .zip o .jar.".to_string());
+    if !matches!(ext.as_deref(), Some("mrpack" | "zip" | "jar" | "apk")) {
+        return Err("Solo se permiten paquetes .mrpack, .zip, .jar o .apk.".to_string());
     }
 
-    open_path_in_os_explorer(&file_path)
+    #[cfg(desktop)]
+    {
+        let _ = app;
+        open_path_in_os_explorer(&file_path)
+    }
+
+    #[cfg(mobile)]
+    {
+        app.opener()
+            .open_path(file_path.to_string_lossy().as_ref(), None::<&str>)
+            .map_err(|e| format!("No se pudo abrir el archivo descargado: {e}"))
+    }
 }
 
 #[tauri::command]
 pub fn open_repo_folder(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
+    _app: AppHandle,
+    _state: State<'_, AppState>,
+    _id: String,
 ) -> Result<String, String> {
-    let install_dir = {
-        let store = state
-            .store
-            .lock()
-            .map_err(|_| "Estado interno bloqueado".to_string())?;
-        let target = store
-            .repositories
-            .iter()
-            .find(|r| r.id == id)
-            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
-        resolve_repo_install_dir(&app, &store.settings, target)
-    };
+    #[cfg(desktop)]
+    {
+        let install_dir = {
+            let store = _state
+                .store
+                .lock()
+                .map_err(|_| "Estado interno bloqueado".to_string())?;
+            let target = store
+                .repositories
+                .iter()
+                .find(|r| r.id == _id)
+                .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+            resolve_repo_install_dir(&_app, &store.settings, target)
+        };
 
-    let folder_to_open = if install_dir.exists() {
-        install_dir
-    } else {
-        std::fs::create_dir_all(&install_dir)
-            .map_err(|e| format!("No se pudo crear la carpeta {}: {e}", install_dir.display()))?;
-        install_dir
-    };
+        let folder_to_open = if install_dir.exists() {
+            install_dir
+        } else {
+            std::fs::create_dir_all(&install_dir).map_err(|e| {
+                format!("No se pudo crear la carpeta {}: {e}", install_dir.display())
+            })?;
+            install_dir
+        };
 
-    open_path_in_os_explorer(&folder_to_open)?;
+        open_path_in_os_explorer(&folder_to_open)?;
 
-    Ok(folder_to_open.to_string_lossy().to_string())
+        Ok(folder_to_open.to_string_lossy().to_string())
+    }
+    #[cfg(mobile)]
+    {
+        Err("Abrir carpetas del sistema no está disponible en dispositivos móviles.".to_string())
+    }
 }
 
+#[cfg(desktop)]
 fn collect_executables(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<String>) {
     if depth > max_depth || !dir.is_dir() {
         return;
@@ -1458,7 +1504,7 @@ fn collect_executables(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(desktop, target_os = "windows"))]
 fn is_executable_candidate(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         return false;
@@ -1469,7 +1515,7 @@ fn is_executable_candidate(path: &Path) -> bool {
     )
 }
 
-#[cfg(unix)]
+#[cfg(all(desktop, unix))]
 fn is_executable_candidate(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path)
@@ -1479,27 +1525,34 @@ fn is_executable_candidate(path: &Path) -> bool {
 
 #[tauri::command]
 pub fn list_repo_executables(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
+    _app: AppHandle,
+    _state: State<'_, AppState>,
+    _id: String,
 ) -> Result<Vec<String>, String> {
-    let install_dir = {
-        let store = state
-            .store
-            .lock()
-            .map_err(|_| "Estado interno bloqueado".to_string())?;
-        let target = store
-            .repositories
-            .iter()
-            .find(|r| r.id == id)
-            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
-        resolve_repo_install_dir(&app, &store.settings, target)
-    };
+    #[cfg(desktop)]
+    {
+        let install_dir = {
+            let store = _state
+                .store
+                .lock()
+                .map_err(|_| "Estado interno bloqueado".to_string())?;
+            let target = store
+                .repositories
+                .iter()
+                .find(|r| r.id == _id)
+                .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+            resolve_repo_install_dir(&_app, &store.settings, target)
+        };
 
-    let mut executables = Vec::new();
-    collect_executables(&install_dir, 0, 3, &mut executables);
-    executables.sort();
-    Ok(executables)
+        let mut executables = Vec::new();
+        collect_executables(&install_dir, 0, 3, &mut executables);
+        executables.sort();
+        Ok(executables)
+    }
+    #[cfg(mobile)]
+    {
+        Ok(Vec::new())
+    }
 }
 
 #[tauri::command]
@@ -1557,82 +1610,103 @@ pub fn set_repo_executable(
 }
 
 #[tauri::command]
-pub fn launch_repo_port(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let exec_path_str = {
-        let store = state
-            .store
-            .lock()
-            .map_err(|_| "Estado interno bloqueado".to_string())?;
-        let target = store
-            .repositories
-            .iter()
-            .find(|r| r.id == id)
-            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
-        target.executable_path.clone().ok_or_else(|| {
-            "No hay un ejecutable principal configurado para este port.".to_string()
-        })?
-    };
-
-    let exec_path = PathBuf::from(&exec_path_str);
-    if !exec_path.exists() {
-        return Err(format!(
-            "El ejecutable ya no existe: {}",
-            exec_path.display()
-        ));
-    }
-
-    let parent_dir = exec_path.parent().unwrap_or_else(|| Path::new("."));
-
-    #[cfg(target_os = "windows")]
+pub fn launch_repo_port(_state: State<'_, AppState>, _id: String) -> Result<(), String> {
+    #[cfg(desktop)]
     {
-        let ext = exec_path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .unwrap_or_default();
+        let exec_path_str = {
+            let store = _state
+                .store
+                .lock()
+                .map_err(|_| "Estado interno bloqueado".to_string())?;
+            let target = store
+                .repositories
+                .iter()
+                .find(|r| r.id == _id)
+                .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+            target.executable_path.clone().ok_or_else(|| {
+                "No hay un ejecutable principal configurado para este port.".to_string()
+            })?
+        };
 
-        if matches!(ext.as_str(), "bat" | "cmd" | "lnk") {
-            Command::new("cmd")
-                .args(["/C", "start", ""])
-                .arg(&exec_path)
-                .current_dir(parent_dir)
-                .spawn()
-                .map_err(|e| format!("No se pudo ejecutar el port: {e}"))?;
-        } else {
+        let exec_path = PathBuf::from(&exec_path_str);
+        if !exec_path.exists() {
+            return Err(format!(
+                "El ejecutable ya no existe: {}",
+                exec_path.display()
+            ));
+        }
+
+        let parent_dir = exec_path.parent().unwrap_or_else(|| Path::new("."));
+
+        #[cfg(target_os = "windows")]
+        {
+            let ext = exec_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+
+            if matches!(ext.as_str(), "bat" | "cmd" | "lnk") {
+                Command::new("cmd")
+                    .args(["/C", "start", ""])
+                    .arg(&exec_path)
+                    .current_dir(parent_dir)
+                    .spawn()
+                    .map_err(|e| format!("No se pudo ejecutar el port: {e}"))?;
+            } else {
+                Command::new(&exec_path)
+                    .current_dir(parent_dir)
+                    .spawn()
+                    .map_err(|e| format!("No se pudo ejecutar el port: {e}"))?;
+            }
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
             Command::new(&exec_path)
                 .current_dir(parent_dir)
                 .spawn()
                 .map_err(|e| format!("No se pudo ejecutar el port: {e}"))?;
         }
+
+        Ok(())
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(mobile)]
     {
-        Command::new(&exec_path)
-            .current_dir(parent_dir)
-            .spawn()
-            .map_err(|e| format!("No se pudo ejecutar el port: {e}"))?;
+        Err(
+            "La ejecución directa de binarios de escritorio no está disponible en dispositivos móviles."
+                .to_string(),
+        )
     }
-
-    Ok(())
 }
 
 #[tauri::command]
-pub async fn pick_directory(initial_dir: Option<String>) -> Result<Option<String>, String> {
-    tokio::task::spawn_blocking(move || {
-        let mut dialog = rfd::FileDialog::new();
-        if let Some(dir) = initial_dir.as_deref().filter(|d| !d.trim().is_empty()) {
-            let path = Path::new(dir);
-            if path.exists() {
-                dialog = dialog.set_directory(path);
+pub async fn pick_directory(_initial_dir: Option<String>) -> Result<Option<String>, String> {
+    #[cfg(desktop)]
+    {
+        tokio::task::spawn_blocking(move || {
+            let mut dialog = rfd::FileDialog::new();
+            if let Some(dir) = _initial_dir.as_deref().filter(|d| !d.trim().is_empty()) {
+                let path = Path::new(dir);
+                if path.exists() {
+                    dialog = dialog.set_directory(path);
+                }
             }
-        }
-        dialog
-            .pick_folder()
-            .map(|p| p.to_string_lossy().to_string())
-    })
-    .await
-    .map_err(|e| format!("Error al abrir selector de carpeta: {e}"))
+            dialog
+                .pick_folder()
+                .map(|p| p.to_string_lossy().to_string())
+        })
+        .await
+        .map_err(|e| format!("Error al abrir selector de carpeta: {e}"))
+    }
+    #[cfg(mobile)]
+    {
+        Err(
+            "El selector nativo de carpetas no está disponible en dispositivos móviles."
+                .to_string(),
+        )
+    }
 }
 
 #[tauri::command]
@@ -1696,23 +1770,30 @@ pub async fn search_online_projects(
 }
 
 #[tauri::command]
-pub async fn pick_executable_file(initial_dir: Option<String>) -> Result<Option<String>, String> {
-    tokio::task::spawn_blocking(move || {
-        let mut dialog = rfd::FileDialog::new();
-        if let Some(dir) = initial_dir.as_deref().filter(|d| !d.trim().is_empty()) {
-            let path = Path::new(dir);
-            if path.exists() {
-                dialog = dialog.set_directory(path);
+pub async fn pick_executable_file(_initial_dir: Option<String>) -> Result<Option<String>, String> {
+    #[cfg(desktop)]
+    {
+        tokio::task::spawn_blocking(move || {
+            let mut dialog = rfd::FileDialog::new();
+            if let Some(dir) = _initial_dir.as_deref().filter(|d| !d.trim().is_empty()) {
+                let path = Path::new(dir);
+                if path.exists() {
+                    dialog = dialog.set_directory(path);
+                }
             }
-        }
-        #[cfg(target_os = "windows")]
-        {
-            dialog = dialog.add_filter("Ejecutables", &["exe", "bat", "cmd", "lnk"]);
-        }
-        dialog.pick_file().map(|p| p.to_string_lossy().to_string())
-    })
-    .await
-    .map_err(|e| format!("Error al abrir selector de ejecutable: {e}"))
+            #[cfg(target_os = "windows")]
+            {
+                dialog = dialog.add_filter("Ejecutables", &["exe", "bat", "cmd", "lnk"]);
+            }
+            dialog.pick_file().map(|p| p.to_string_lossy().to_string())
+        })
+        .await
+        .map_err(|e| format!("Error al abrir selector de ejecutable: {e}"))
+    }
+    #[cfg(mobile)]
+    {
+        Err("La selección de ejecutables solo está disponible en escritorio.".to_string())
+    }
 }
 
 #[cfg(test)]

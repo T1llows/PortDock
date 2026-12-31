@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api/tauri";
 import { useAppPause } from "./hooks/useAppPause";
+import { usePlatform } from "./hooks/usePlatform";
 import { useToasts } from "./hooks/useToasts";
 import { normalizeLanguage, useI18n, type Language } from "./i18n";
 import { localizeBackendError } from "./i18n/errors";
@@ -15,6 +16,11 @@ import {
 import { InstallConflictModal } from "./components/InstallConflictModal";
 import { ExploreView } from "./components/ExploreView";
 import { HomeView } from "./components/HomeView";
+import {
+  MobileBottomNav,
+  type MobileTab,
+} from "./components/MobileBottomNav";
+import { MobileTopBar } from "./components/MobileTopBar";
 import { RepoDetail } from "./components/RepoDetail";
 import { SelectExecutableModal } from "./components/SelectExecutableModal";
 import { SettingsView, type SettingsCategory } from "./components/SettingsView";
@@ -112,8 +118,12 @@ function generateDownloadId(): string {
 
 export function App() {
   const { language, setLanguage, t } = useI18n();
+  const { isMobile, isAndroid } = usePlatform();
   const [repositories, setRepositories] = useState<TrackedRepo[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobileTab, setMobileTab] = useState<MobileTab>("home");
+  const [mobileReturnTab, setMobileReturnTab] =
+    useState<"home" | "projects">("projects");
   const [recentRepoIds, setRecentRepoIds] =
     useState<string[]>(loadRecentRepoIds);
   const [searchQuery, setSearchQuery] = useState("");
@@ -341,17 +351,41 @@ export function App() {
 
   const selectedRepo = repositories.find((r) => r.id === selectedId) ?? null;
 
-  const openRepo = useCallback((id: string) => {
-    setSelectedId(id);
-    setShowExplore(false);
-    setShowSettings(false);
-    setRecentRepoIds((prev) => recordRecentRepoId(prev, id));
-  }, []);
+  const openRepo = useCallback(
+    (id: string) => {
+      if (isMobile) {
+        setMobileReturnTab(mobileTab === "home" ? "home" : "projects");
+        setMobileTab("projects");
+      }
+      setSelectedId(id);
+      setShowExplore(false);
+      setShowSettings(false);
+      setRecentRepoIds((prev) => recordRecentRepoId(prev, id));
+    },
+    [isMobile, mobileTab],
+  );
 
   const openHome = useCallback(() => {
     setSelectedId(null);
     setShowExplore(false);
     setShowSettings(false);
+    setMobileTab("home");
+  }, []);
+
+  const handleSelectMobileTab = useCallback((tab: MobileTab) => {
+    setMobileTab(tab);
+    if (tab === "home" || tab === "projects") {
+      setSelectedId(null);
+      setShowExplore(false);
+      setShowSettings(false);
+    } else if (tab === "explore") {
+      setShowExplore(true);
+      setShowSettings(false);
+    } else if (tab === "settings") {
+      setSettingsInitialCategory("general");
+      setShowExplore(false);
+      setShowSettings(true);
+    }
   }, []);
 
   async function handleAddRepo(payload: {
@@ -1062,6 +1096,23 @@ export function App() {
   }
 
   const isHome = !showSettings && !showExplore && selectedRepo === null;
+  const pendingUpdatesCount = repositories.filter((r) => r.hasUpdate).length;
+  const effectiveMobileTab: MobileTab = showSettings
+    ? "settings"
+    : showExplore
+      ? "explore"
+      : selectedRepo
+        ? "projects"
+        : mobileTab;
+  const mobileTopBarTitle = showSettings
+    ? t("settings.title")
+    : showExplore
+      ? t("explore.title")
+      : selectedRepo
+        ? selectedRepo.alias
+        : mobileTab === "projects"
+          ? t("mobile.topBar.projectsTitle")
+          : "PortDock";
   const titleBarBreadcrumb = showSettings
     ? t("settings.title")
     : showExplore
@@ -1072,38 +1123,70 @@ export function App() {
 
   return (
     <div className="app-root">
-      <TitleBar
-        breadcrumb={titleBarBreadcrumb}
-        isHome={isHome}
-        onOpenHome={openHome}
-      />
-      <div className="app-shell">
-        <Sidebar
-          repositories={repositories}
-          selectedId={selectedId}
-          searchQuery={searchQuery}
+      {isMobile ? (
+        <MobileTopBar
+          title={mobileTopBarTitle}
+          showLogo={
+            mobileTab === "home" &&
+            !showSettings &&
+            !showExplore &&
+            !selectedRepo
+          }
+          showBack={Boolean(selectedRepo) && !showSettings && !showExplore}
+          onBack={() => {
+            setSelectedId(null);
+            setMobileTab(mobileReturnTab);
+          }}
+          showRefresh={Boolean(selectedRepo) || (!showSettings && !showExplore)}
+          isRefreshing={
+            selectedRepo
+              ? checkingId === selectedRepo.id || isCheckingAll
+              : isCheckingAll
+          }
+          onRefresh={
+            selectedRepo
+              ? () => void handleCheckUpdates(selectedRepo.id)
+              : () => void handleCheckAll()
+          }
+          showAdd={!showSettings && !selectedRepo}
+          onAdd={() => setShowAddModal(true)}
+        />
+      ) : (
+        <TitleBar
+          breadcrumb={titleBarBreadcrumb}
           isHome={isHome}
-          showExplore={showExplore}
-          showSettings={showSettings}
-          isCheckingAll={isCheckingAll}
-        onSearchChange={setSearchQuery}
-        onOpenHome={openHome}
-        onSelectRepo={openRepo}
-        onReorderRepos={(orderedIds) => void handleReorderRepos(orderedIds)}
-        onOpenExplore={() => {
-          setShowExplore(true);
-          setShowSettings(false);
-        }}
-        onOpenAddModal={() => setShowAddModal(true)}
-        onOpenSettings={() => {
-          setSettingsInitialCategory("general");
-          setShowExplore(false);
-          setShowSettings(true);
-        }}
-        onCheckAll={() => void handleCheckAll()}
-      />
+          onOpenHome={openHome}
+        />
+      )}
+      <div className="app-shell">
+        {!isMobile && (
+          <Sidebar
+            repositories={repositories}
+            selectedId={selectedId}
+            searchQuery={searchQuery}
+            isHome={isHome}
+            showExplore={showExplore}
+            showSettings={showSettings}
+            isCheckingAll={isCheckingAll}
+            onSearchChange={setSearchQuery}
+            onOpenHome={openHome}
+            onSelectRepo={openRepo}
+            onReorderRepos={(orderedIds) => void handleReorderRepos(orderedIds)}
+            onOpenExplore={() => {
+              setShowExplore(true);
+              setShowSettings(false);
+            }}
+            onOpenAddModal={() => setShowAddModal(true)}
+            onOpenSettings={() => {
+              setSettingsInitialCategory("general");
+              setShowExplore(false);
+              setShowSettings(true);
+            }}
+            onCheckAll={() => void handleCheckAll()}
+          />
+        )}
 
-      <main className="main-panel">
+      <main className={`main-panel ${isMobile ? "mobile-main" : ""}`}>
         {globalError && <div className="alert alert-error">{globalError}</div>}
 
         {showSettings ? (
@@ -1114,7 +1197,11 @@ export function App() {
             defaultInstallDir={defaultInstallDir}
             defaultMinecraftDirs={defaultMinecraftDirs}
             initialCategory={settingsInitialCategory}
-            onClose={() => setShowSettings(false)}
+            isMobile={isMobile}
+            onClose={() => {
+              setShowSettings(false);
+              if (isMobile) setMobileTab("home");
+            }}
             onReopenOnboarding={() => setReopenOnboarding(true)}
             onSave={handleSaveSettings}
             onLanguageChange={(lang) => void handleLanguageChange(lang)}
@@ -1138,48 +1225,125 @@ export function App() {
             }}
           />
         ) : selectedRepo ? (
-          <RepoDetail
-            key={selectedRepo.id}
-            repo={selectedRepo}
-            isChecking={checkingId === selectedRepo.id || isCheckingAll}
-            statusMessage={statusByRepo[selectedRepo.id] ?? null}
-            errorMessage={errorByRepo[selectedRepo.id] ?? null}
-            activeDownload={activeDownloads[selectedRepo.id] ?? null}
-            onCheckUpdates={(id) => void handleCheckUpdates(id)}
-            onEditRepo={(repo) => setEditingRepo(repo)}
-            onRemoveRepo={(id) => void handleRemoveRepo(id)}
-            onSetInstalledVersion={(id, ver) =>
-              void handleSetInstalledVersion(id, ver)
-            }
-            onDownloadAsset={(repo, tag, asset) =>
-              void handleDownloadAsset(repo, tag, asset)
-            }
-            onCancelDownload={(downloadId) =>
-              void handleCancelDownload(downloadId)
-            }
-            onOpenFolder={(id) => void handleOpenFolder(id)}
-            onLaunchPort={(repo) => void handleLaunchPort(repo)}
-            onConfigureExecutable={(repo) =>
-              setExecModal({ repo, launchAfterSave: false })
-            }
-            onRepoUpdated={handleRepoUpdated}
-            hasVirusTotalApiKey={Boolean(settings.virustotalApiKey?.trim())}
-            checksumByAsset={checksumByAsset}
-            completedModpack={completedModpackByRepo[selectedRepo.id] ?? null}
-            onDismissModpackBanner={() =>
-              setCompletedModpackByRepo((prev) => {
-                const next = { ...prev };
-                delete next[selectedRepo.id];
-                return next;
-              })
-            }
-            onOpenDownloadedFile={(filePath) =>
-              void handleOpenDownloadedFile(filePath)
-            }
+          isMobile ? (
+            <div className="mobile-detail-enter" key={selectedRepo.id}>
+              <RepoDetail
+                repo={selectedRepo}
+                isChecking={checkingId === selectedRepo.id || isCheckingAll}
+                statusMessage={statusByRepo[selectedRepo.id] ?? null}
+                errorMessage={errorByRepo[selectedRepo.id] ?? null}
+                activeDownload={activeDownloads[selectedRepo.id] ?? null}
+                isMobile={isMobile}
+                isAndroid={isAndroid}
+                onCheckUpdates={(id) => void handleCheckUpdates(id)}
+                onEditRepo={(repo) => setEditingRepo(repo)}
+                onRemoveRepo={(id) => void handleRemoveRepo(id)}
+                onSetInstalledVersion={(id, ver) =>
+                  void handleSetInstalledVersion(id, ver)
+                }
+                onDownloadAsset={(repo, tag, asset) =>
+                  void handleDownloadAsset(repo, tag, asset)
+                }
+                onCancelDownload={(downloadId) =>
+                  void handleCancelDownload(downloadId)
+                }
+                onOpenFolder={(id) => void handleOpenFolder(id)}
+                onLaunchPort={(repo) => void handleLaunchPort(repo)}
+                onConfigureExecutable={(repo) =>
+                  setExecModal({ repo, launchAfterSave: false })
+                }
+                onRepoUpdated={handleRepoUpdated}
+                hasVirusTotalApiKey={Boolean(settings.virustotalApiKey?.trim())}
+                checksumByAsset={checksumByAsset}
+                completedModpack={completedModpackByRepo[selectedRepo.id] ?? null}
+                onDismissModpackBanner={() =>
+                  setCompletedModpackByRepo((prev) => {
+                    const next = { ...prev };
+                    delete next[selectedRepo.id];
+                    return next;
+                  })
+                }
+                onOpenDownloadedFile={(filePath) =>
+                  void handleOpenDownloadedFile(filePath)
+                }
+                onOpenSettings={() => {
+                  setSettingsInitialCategory("security");
+                  setShowSettings(true);
+                }}
+              />
+            </div>
+          ) : (
+            <RepoDetail
+              key={selectedRepo.id}
+              repo={selectedRepo}
+              isChecking={checkingId === selectedRepo.id || isCheckingAll}
+              statusMessage={statusByRepo[selectedRepo.id] ?? null}
+              errorMessage={errorByRepo[selectedRepo.id] ?? null}
+              activeDownload={activeDownloads[selectedRepo.id] ?? null}
+              isMobile={isMobile}
+              isAndroid={isAndroid}
+              onCheckUpdates={(id) => void handleCheckUpdates(id)}
+              onEditRepo={(repo) => setEditingRepo(repo)}
+              onRemoveRepo={(id) => void handleRemoveRepo(id)}
+              onSetInstalledVersion={(id, ver) =>
+                void handleSetInstalledVersion(id, ver)
+              }
+              onDownloadAsset={(repo, tag, asset) =>
+                void handleDownloadAsset(repo, tag, asset)
+              }
+              onCancelDownload={(downloadId) =>
+                void handleCancelDownload(downloadId)
+              }
+              onOpenFolder={(id) => void handleOpenFolder(id)}
+              onLaunchPort={(repo) => void handleLaunchPort(repo)}
+              onConfigureExecutable={(repo) =>
+                setExecModal({ repo, launchAfterSave: false })
+              }
+              onRepoUpdated={handleRepoUpdated}
+              hasVirusTotalApiKey={Boolean(settings.virustotalApiKey?.trim())}
+              checksumByAsset={checksumByAsset}
+              completedModpack={completedModpackByRepo[selectedRepo.id] ?? null}
+              onDismissModpackBanner={() =>
+                setCompletedModpackByRepo((prev) => {
+                  const next = { ...prev };
+                  delete next[selectedRepo.id];
+                  return next;
+                })
+              }
+              onOpenDownloadedFile={(filePath) =>
+                void handleOpenDownloadedFile(filePath)
+              }
+              onOpenSettings={() => {
+                setSettingsInitialCategory("security");
+                setShowSettings(true);
+              }}
+            />
+          )
+        ) : isMobile && mobileTab === "projects" ? (
+          <Sidebar
+            repositories={repositories}
+            selectedId={selectedId}
+            searchQuery={searchQuery}
+            isHome={isHome}
+            showExplore={showExplore}
+            showSettings={showSettings}
+            isCheckingAll={isCheckingAll}
+            isMobileView
+            onSearchChange={setSearchQuery}
+            onOpenHome={openHome}
+            onSelectRepo={openRepo}
+            onReorderRepos={(orderedIds) => void handleReorderRepos(orderedIds)}
+            onOpenExplore={() => {
+              setShowExplore(true);
+              setShowSettings(false);
+            }}
+            onOpenAddModal={() => setShowAddModal(true)}
             onOpenSettings={() => {
-              setSettingsInitialCategory("security");
+              setSettingsInitialCategory("general");
+              setShowExplore(false);
               setShowSettings(true);
             }}
+            onCheckAll={() => void handleCheckAll()}
           />
         ) : (
           <HomeView
@@ -1190,6 +1354,7 @@ export function App() {
             onOpenExplore={() => {
               setShowExplore(true);
               setShowSettings(false);
+              if (isMobile) setMobileTab("explore");
             }}
             onOpenAddModal={() => setShowAddModal(true)}
             onOpenRepo={openRepo}
@@ -1199,11 +1364,13 @@ export function App() {
 
       {showAddModal && (
         <AddRepoModal
+          isMobile={isMobile}
           onClose={() => setShowAddModal(false)}
           onOpenExplore={() => {
             setShowAddModal(false);
             setShowSettings(false);
             setShowExplore(true);
+            if (isMobile) setMobileTab("explore");
           }}
           onSubmit={handleAddRepo}
         />
@@ -1212,6 +1379,7 @@ export function App() {
       {editingRepo && (
         <AddRepoModal
           initialRepo={editingRepo}
+          isMobile={isMobile}
           onClose={() => setEditingRepo(null)}
           onSubmit={(payload) => handleEditRepo(editingRepo, payload)}
         />
@@ -1239,6 +1407,7 @@ export function App() {
           customInstallDir={downloadSetupModal.repo.customInstallDir}
           resolvedTargetDir={downloadSetupModal.resolvedTargetDir}
           isMinecraft={isMinecraftProvider(downloadSetupModal.repo.provider)}
+          isMobile={isMobile}
           initialBaseDir={settings.baseInstallDir}
           defaultInstallDir={defaultInstallDir}
           initialAutoExtractZip={settings.autoExtractZip}
@@ -1269,28 +1438,35 @@ export function App() {
         />
       )}
 
-      <footer className="status-bar">
-        <span>
-          <span className="mono">{repositories.length}</span>{" "}
-          {repositories.length === 1
-            ? t("statusBar.trackedOne")
-            : t("statusBar.trackedMany")}
-        </span>
-        {repositories.some((r) => r.hasUpdate) && (() => {
-          const updateCount = repositories.filter((r) => r.hasUpdate).length;
-          return (
+      {!isMobile && (
+        <footer className="status-bar">
+          <span>
+            <span className="mono">{repositories.length}</span>{" "}
+            {repositories.length === 1
+              ? t("statusBar.trackedOne")
+              : t("statusBar.trackedMany")}
+          </span>
+          {pendingUpdatesCount > 0 && (
             <>
               <span className="status-bar-sep">·</span>
               <span>
-                <span className="mono">{updateCount}</span>{" "}
-                {updateCount === 1
+                <span className="mono">{pendingUpdatesCount}</span>{" "}
+                {pendingUpdatesCount === 1
                   ? t("statusBar.withUpdateOne")
                   : t("statusBar.withUpdateMany")}
               </span>
             </>
-          );
-        })()}
-      </footer>
+          )}
+        </footer>
+      )}
+
+      {isMobile && (
+        <MobileBottomNav
+          activeTab={effectiveMobileTab}
+          pendingUpdatesCount={pendingUpdatesCount}
+          onSelectTab={handleSelectMobileTab}
+        />
+      )}
 
       <ToastHost toasts={toasts} onDismiss={dismissToast} />
 
@@ -1307,7 +1483,7 @@ export function App() {
         />
       )}
 
-      {execModal && (
+      {!isMobile && execModal && (
         <SelectExecutableModal
           repoId={execModal.repo.id}
           repoAlias={execModal.repo.alias}

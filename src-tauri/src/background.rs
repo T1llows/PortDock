@@ -4,26 +4,36 @@
 use std::time::Duration;
 
 use serde::Serialize;
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager};
+#[cfg(desktop)]
+use tauri::{Window, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tokio::time::{interval, MissedTickBehavior};
 
 use crate::commands::{check_single_repo, AppState};
 use crate::storage::{effective_language, AppSettings};
 
+#[cfg(desktop)]
 pub const MAIN_WINDOW: &str = "main";
 /// Emitted with a `bool` payload (`true` = window visible) whenever the window is shown/hidden.
+#[cfg(desktop)]
 pub const EVENT_VISIBILITY: &str = "app-visibility";
 /// Emitted for every repository where a new release was detected by a background check.
 pub const EVENT_UPDATE_FOUND: &str = "update-found";
 /// Emitted after a background check modified the local cache (UI should reload the list).
 pub const EVENT_REPOS_REFRESHED: &str = "repos-refreshed";
 
+#[cfg(desktop)]
 const TRAY_ID: &str = "portdock-tray";
+#[cfg(desktop)]
 const MENU_SHOW: &str = "tray-show";
+#[cfg(desktop)]
 const MENU_CHECK: &str = "tray-check";
+#[cfg(desktop)]
 const MENU_QUIT: &str = "tray-quit";
 
 #[derive(Debug, Clone, Serialize)]
@@ -40,6 +50,7 @@ fn current_settings(app: &AppHandle) -> Option<AppSettings> {
     Some(store.settings.clone())
 }
 
+#[cfg(desktop)]
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.show();
@@ -49,6 +60,7 @@ pub fn show_main_window(app: &AppHandle) {
     let _ = app.emit(EVENT_VISIBILITY, true);
 }
 
+#[cfg(desktop)]
 pub fn hide_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.hide();
@@ -56,6 +68,7 @@ pub fn hide_main_window(app: &AppHandle) {
     let _ = app.emit(EVENT_VISIBILITY, false);
 }
 
+#[cfg(desktop)]
 fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
     if lang == "en" {
         ("Open PortDock", "Check for updates", "Quit")
@@ -64,6 +77,7 @@ fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+#[cfg(desktop)]
 fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let (show_label, check_label, quit_label) = tray_labels(lang);
     let show = MenuItem::with_id(app, MENU_SHOW, show_label, true, None::<&str>)?;
@@ -74,6 +88,7 @@ fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry
 }
 
 /// Rebuilds the system tray context menu to match the active language (`"es"` | `"en"`).
+#[cfg(desktop)]
 pub fn update_tray_language(app: &AppHandle, lang: &str) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
@@ -88,7 +103,12 @@ pub fn update_tray_language(app: &AppHandle, lang: &str) {
     }
 }
 
+/// Mobile platforms do not have a system tray menu.
+#[cfg(mobile)]
+pub fn update_tray_language(_app: &AppHandle, _lang: &str) {}
+
 /// Builds the tray icon (notification area) with its context menu.
+#[cfg(desktop)]
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let lang = current_settings(app)
         .map(|s| effective_language(s.language.as_deref()))
@@ -140,6 +160,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Applies the "close to tray" / "minimize to tray" preferences.
+#[cfg(desktop)]
 pub fn handle_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != MAIN_WINDOW {
         return;

@@ -1,0 +1,632 @@
+/* =============================================================================
+   PortDock — Adaptación móvil nativa para Android (mobile.css)
+   -----------------------------------------------------------------------------
+   Se importa después de app.css y animations.css.
+   · SOLO consume tokens de theme.css (`var(--token)`). Cero colores hex literales.
+   · Todas las reglas están encapsuladas bajo `.platform-mobile` para garantizar
+     0 cambios visuales en escritorio (>= 768px).
+   · Respeta `env(safe-area-inset-top)` y `env(safe-area-inset-bottom)`.
+   ============================================================================= */
+
+/* ---------------------------------------------------------------------------
+   1. Keyframes móviles
+   --------------------------------------------------------------------------- */
+@keyframes mobile-slide-in {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sheet-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   2. Estructura raíz móvil
+   --------------------------------------------------------------------------- */
+.platform-mobile .app-root {
+  height: 100dvh;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+.platform-mobile .app-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: none;
+  overflow: hidden;
+}
+
+.platform-mobile .main-panel {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: 14px 14px calc(76px + env(safe-area-inset-bottom)) 14px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.platform-mobile .mobile-detail-enter {
+  animation: mobile-slide-in var(--dur-slow) var(--ease-out) both;
+}
+
+/* ---------------------------------------------------------------------------
+   3. Top App Bar (compacta + safe-area-inset-top)
+   --------------------------------------------------------------------------- */
+.platform-mobile .mobile-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-top: env(safe-area-inset-top);
+  padding-left: 8px;
+  padding-right: 8px;
+  min-height: calc(50px + env(safe-area-inset-top));
+  background: var(--bg-sidebar);
+  border-bottom: var(--border-width) solid var(--border);
+  position: relative;
+  z-index: 25;
+}
+
+.platform-mobile .mobile-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  height: 50px;
+}
+
+.platform-mobile .mobile-topbar-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-badge);
+  flex-shrink: 0;
+  margin-left: 6px;
+}
+
+.platform-mobile .mobile-topbar-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.platform-mobile .mobile-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.platform-mobile .mobile-topbar-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.platform-mobile .mobile-topbar-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.platform-mobile .mobile-topbar-btn:disabled {
+  opacity: 0.45;
+}
+
+/* ---------------------------------------------------------------------------
+   4. Bottom Navigation Bar (4 destinos + safe-area-inset-bottom)
+   --------------------------------------------------------------------------- */
+.platform-mobile .mobile-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  padding: 4px 6px env(safe-area-inset-bottom) 6px;
+  background: var(--bg-sidebar);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.platform-mobile .mobile-nav-item {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 58px;
+  padding: 6px 4px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.platform-mobile .mobile-nav-item.active {
+  color: var(--text-strong);
+}
+
+.platform-mobile .mobile-nav-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.platform-mobile .mobile-nav-item.active .mobile-nav-pill {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+}
+
+.platform-mobile .mobile-nav-item:active .mobile-nav-pill {
+  background: var(--bg-hover);
+}
+
+.platform-mobile .mobile-nav-item.active:active .mobile-nav-pill {
+  background: var(--color-primary-soft);
+}
+
+.platform-mobile .mobile-nav-dot {
+  position: absolute;
+  top: 4px;
+  right: 12px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--color-warning);
+  border: 1.5px solid var(--bg-sidebar);
+}
+
+.platform-mobile .mobile-nav-label {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.platform-mobile .mobile-nav-item.active .mobile-nav-label {
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------
+   5. Vista de Proyectos (Sidebar a ancho completo en móvil)
+   --------------------------------------------------------------------------- */
+.platform-mobile .sidebar.sidebar-mobile-list {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  border-right: none;
+  background: transparent;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.platform-mobile .sidebar-mobile-list .sidebar-controls {
+  padding: 0;
+  border-bottom: none;
+}
+
+.platform-mobile .sidebar-mobile-list .sidebar-search-row {
+  gap: 8px;
+}
+
+.platform-mobile .sidebar-mobile-list .search-box input {
+  height: 42px;
+  font-size: 14px;
+}
+
+.platform-mobile .sidebar-mobile-list .sidebar-group-toggle {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+}
+
+.platform-mobile .sidebar-mobile-list .repo-list {
+  padding: 0;
+  overflow: visible;
+}
+
+.platform-mobile .sidebar-mobile-list .repo-group-header {
+  min-height: 40px;
+  padding: 0 8px;
+}
+
+.platform-mobile .sidebar-mobile-list .repo-item {
+  min-height: 58px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  border: var(--border-width) solid var(--border);
+  margin-bottom: 6px;
+}
+
+.platform-mobile .sidebar-mobile-list .repo-item.active {
+  background: var(--bg-active);
+  border-color: var(--border-active);
+}
+
+.platform-mobile .sidebar-mobile-list .repo-item::after {
+  display: none;
+}
+
+.platform-mobile .sidebar-mobile-list .repo-alias {
+  font-size: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   6. Áreas táctiles cómodas (40–44px) y scroll horizontal sin barra visible
+   --------------------------------------------------------------------------- */
+.platform-mobile .btn,
+.platform-mobile .btn-sm,
+.platform-mobile .btn-icon {
+  min-height: 42px;
+  font-size: 13.5px;
+}
+
+.platform-mobile .btn-icon {
+  min-width: 42px;
+}
+
+.platform-mobile .tab-btn,
+.platform-mobile .settings-nav-btn,
+.platform-mobile .segmented-btn,
+.platform-mobile .explore-chip,
+.platform-mobile .explore-type-chip,
+.platform-mobile .mc-filter-select,
+.platform-mobile .mc-filter-toggle,
+.platform-mobile .mc-filter-clear,
+.platform-mobile .explore-sort-select,
+.platform-mobile .explore-sort-dir-btn {
+  min-height: 40px;
+}
+
+.platform-mobile .field input,
+.platform-mobile .field select,
+.platform-mobile .inline-field select,
+.platform-mobile .settings-search-box input,
+.platform-mobile .explore-search-input-wrap input {
+  min-height: 42px;
+  font-size: 14px;
+}
+
+.platform-mobile .switch-row {
+  min-height: 48px;
+  padding: 10px 0;
+}
+
+.platform-mobile .detail-tabs,
+.platform-mobile .settings-nav-list,
+.platform-mobile .explore-chips-row,
+.platform-mobile .mc-filter-controls {
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.platform-mobile .detail-tabs::-webkit-scrollbar,
+.platform-mobile .settings-nav-list::-webkit-scrollbar,
+.platform-mobile .explore-chips-row::-webkit-scrollbar,
+.platform-mobile .mc-filter-controls::-webkit-scrollbar {
+  display: none;
+}
+
+.platform-mobile .detail-tabs .tab-btn,
+.platform-mobile .settings-nav-list .settings-nav-btn,
+.platform-mobile .explore-chips-row .explore-chip,
+.platform-mobile .explore-chips-row .explore-type-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+   7. Adaptación de vistas (Home, RepoDetail, AssetRow/APK, Explore, Settings)
+   --------------------------------------------------------------------------- */
+.platform-mobile .home-view {
+  gap: 14px;
+}
+
+.platform-mobile .home-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.platform-mobile .home-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.platform-mobile .home-quick-actions .btn-primary {
+  grid-column: 1 / -1;
+}
+
+.platform-mobile .home-kpi-grid {
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.platform-mobile .home-recent-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.platform-mobile .home-update-row {
+  min-height: 50px;
+  padding: 10px 12px;
+}
+
+/* RepoDetail */
+.platform-mobile .detail-panel {
+  max-width: 100%;
+  padding: 0;
+}
+
+.platform-mobile .detail-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.platform-mobile .detail-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.platform-mobile .version-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.platform-mobile .version-summary .stat-card:last-child {
+  grid-column: 1 / -1;
+}
+
+.platform-mobile .release-card {
+  padding: 14px;
+}
+
+.platform-mobile .release-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.platform-mobile .release-actions {
+  justify-content: flex-start;
+}
+
+/* AssetRow & APK highlight */
+.platform-mobile .asset-row-main {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.platform-mobile .asset-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  word-break: break-word;
+  white-space: normal;
+  font-size: 13.5px;
+}
+
+.platform-mobile .asset-meta {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.platform-mobile .asset-item.is-apk-asset {
+  border-color: var(--border-active);
+  background: var(--color-primary-softer);
+}
+
+.platform-mobile .badge-apk {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: var(--radius-badge);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+  border: var(--border-width) solid var(--border-active);
+  flex-shrink: 0;
+}
+
+/* Explore */
+.platform-mobile .explore-results-grid {
+  grid-template-columns: 1fr;
+}
+
+.platform-mobile .explore-search-bar {
+  flex-wrap: wrap;
+}
+
+.platform-mobile .explore-search-bar .btn-primary {
+  width: 100%;
+}
+
+/* Settings */
+.platform-mobile .settings-view {
+  padding: 0;
+  max-width: 100%;
+}
+
+.platform-mobile .settings-header {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.platform-mobile .settings-card {
+  padding: 14px;
+}
+
+.platform-mobile .setting-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.platform-mobile .appearance-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.platform-mobile .custom-host-add-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* Toasts posicionados sobre la Bottom Navigation Bar */
+.platform-mobile .toast-host {
+  left: 12px;
+  right: 12px;
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  width: auto;
+  max-width: none;
+}
+
+/* ---------------------------------------------------------------------------
+   8. Modales como Bottom Sheet nativo
+   --------------------------------------------------------------------------- */
+.platform-mobile .modal-backdrop {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.platform-mobile .modal,
+.platform-mobile .modal-wide,
+.platform-mobile .modal-onboarding,
+.platform-mobile .modal-compare {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  max-height: 90dvh;
+  margin: 0;
+  border-radius: 16px 16px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding: 20px 16px calc(18px + env(safe-area-inset-bottom)) 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  animation: sheet-in var(--dur-slow) var(--ease-out) both;
+}
+
+.platform-mobile .modal::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  margin: -10px auto 14px auto;
+}
+
+.platform-mobile .modal-backdrop.is-closing .modal {
+  animation: sheet-out var(--dur-base) var(--ease-in) both;
+}
+
+.platform-mobile .modal-actions {
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.platform-mobile .modal-actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+/* ---------------------------------------------------------------------------
+   9. Reduced motion y pausa en segundo plano
+   --------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .platform-mobile .mobile-detail-enter,
+  .platform-mobile .modal,
+  .platform-mobile .modal-backdrop.is-closing .modal {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+.app-paused.platform-mobile .mobile-detail-enter,
+.app-paused.platform-mobile .modal {
+  animation-play-state: paused !important;
+  transition: none !important;
+}

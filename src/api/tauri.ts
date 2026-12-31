@@ -11,6 +11,7 @@ import type {
   ExistingInstallInfo,
   InstallStrategy,
   OnlineSearchResponse,
+  PlatformInfo,
   ReadmeResponse,
   TrackedRepo,
   UpdateFoundEvent,
@@ -279,5 +280,9 @@ export const api = {
     return invoke<string | null>("pick_executable_file", {
       initialDir: initialDir || null,
     });
+  },
+
+  getPlatformInfo(): Promise<PlatformInfo> {
+    return invoke<PlatformInfo>("get_platform_info");
   },
 };

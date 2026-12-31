@@ -359,6 +359,8 @@ export const en: TranslationSchema = {
   "asset.sha512VerifiedTitle": "Integrity verified · SHA-512: {hash}",
   "asset.shaUnavailable": "No checksum",
   "asset.shaUnavailableTitle": "Release provides no checksum · Computed SHA-256: {hash}",
+  "asset.apkBadge": "APK",
+  "asset.apkBadgeTitle": "Installable Android package",
 
   // SHA-256 mismatch modal
   "checksum.mismatchTitle": "SHA-256 verification failed",
@@ -481,6 +483,9 @@ export const en: TranslationSchema = {
     "Default directory where downloaded releases are extracted. Each repository is stored under ",
   "settings.downloadsDescMid":
     ". Leave empty to use the default path: ",
+  "settings.androidDownloadsTitle": "Android downloads folder",
+  "settings.androidDownloadsDesc":
+    "Downloaded files (.apk, .zip, mods) are saved to this folder on your device.",
   "settings.baseDirLabel": "Base install folder",
   "settings.resetDefaultDir": "Restore default folder",
   "settings.autoExtractTitle": "Extract .zip automatically",
@@ -806,4 +811,15 @@ export const en: TranslationSchema = {
   "compare.showOriginalNotes": "View original notes",
   "compare.hideOriginalNotes": "Hide original notes",
   "compare.originalNotesEmpty": "This release has no release notes.",
+
+  // Mobile navigation
+  "mobile.nav.aria": "Main navigation",
+  "mobile.nav.home": "Home",
+  "mobile.nav.projects": "Projects",
+  "mobile.nav.explore": "Explore",
+  "mobile.nav.settings": "Settings",
+  "mobile.topBar.projectsTitle": "Projects",
+  "mobile.topBar.backAria": "Go back",
+  "mobile.topBar.addAria": "Add repository",
+  "mobile.topBar.refreshAria": "Check for updates",
 };

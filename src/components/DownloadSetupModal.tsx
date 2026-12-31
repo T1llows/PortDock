@@ -19,6 +19,7 @@ interface DownloadSetupModalProps {
   customInstallDir: string | null;
   resolvedTargetDir?: string | null;
   isMinecraft?: boolean;
+  isMobile?: boolean;
   initialBaseDir: string | null;
   defaultInstallDir: string;
   initialAutoExtractZip: boolean;
@@ -34,6 +35,7 @@ export function DownloadSetupModal({
   customInstallDir,
   resolvedTargetDir = null,
   isMinecraft = false,
+  isMobile = false,
   initialBaseDir,
   defaultInstallDir,
   initialAutoExtractZip,
@@ -147,7 +149,17 @@ export function DownloadSetupModal({
         </p>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="modal-form">
-          {isMinecraft ? (
+          {isMobile ? (
+            <div className="field">
+              <span>{t("settings.androidDownloadsTitle")}</span>
+              <p className="field-hint">
+                {t("settings.androidDownloadsDesc")}
+              </p>
+              <div className="path-box">
+                <code>{resolvedTargetDir || effectiveBase}</code>
+              </div>
+            </div>
+          ) : isMinecraft ? (
             <label className="field">
               <span>{t("downloadSetup.targetDirLabel")}</span>
               <div className="token-input-row">

@@ -112,6 +112,7 @@ interface SidebarProps {
   showExplore: boolean;
   showSettings: boolean;
   isCheckingAll: boolean;
+  isMobileView?: boolean;
   onSearchChange: (value: string) => void;
   onOpenHome: () => void;
   onSelectRepo: (id: string) => void;
@@ -130,6 +131,7 @@ export function Sidebar({
   showExplore,
   showSettings,
   isCheckingAll,
+  isMobileView = false,
   onSearchChange,
   onOpenHome,
   onSelectRepo,
@@ -558,6 +560,147 @@ export function Sidebar({
     ? t("sidebar.viewSwitchToFlat")
     : t("sidebar.viewSwitchToGrouped");
 
+  const repoListContent = (
+    <nav
+      ref={navRef}
+      className={`repo-list ${dragState ? "is-dragging" : ""}`}
+      aria-label={t("sidebar.reposAria")}
+    >
+      {filtered.length === 0 ? (
+        <p className="empty-list">
+          {repositories.length === 0
+            ? t("sidebar.emptyNoRepos")
+            : t("sidebar.emptyNoMatches")}
+        </p>
+      ) : isGrouped ? (
+        <div className="repo-groups">
+          {grouped.map((group) => {
+            const isExpanded =
+              isSearching || !collapsedGroups.has(group.meta.id);
+            const regionId = `sidebar-group-${group.meta.id}`;
+            const variantClass =
+              group.meta.variant !== "default"
+                ? `provider-${group.meta.variant}`
+                : "";
+            const countAria =
+              group.items.length === 1
+                ? t("sidebar.groupCountAriaOne", {
+                    platform: group.meta.label,
+                  })
+                : t("sidebar.groupCountAriaMany", {
+                    count: group.items.length,
+                    platform: group.meta.label,
+                  });
+            const updateTooltip =
+              group.updateCount === 1
+                ? t("sidebar.groupHasUpdatesOne", {
+                    platform: group.meta.label,
+                  })
+                : t("sidebar.groupHasUpdatesMany", {
+                    count: group.updateCount,
+                    platform: group.meta.label,
+                  });
+
+            return (
+              <section key={group.meta.id} className="repo-group">
+                <button
+                  type="button"
+                  className={`repo-group-header ${isSearching ? "is-searching" : ""}`}
+                  onClick={() => toggleGroup(group.meta.id)}
+                  aria-expanded={isExpanded}
+                  aria-controls={regionId}
+                >
+                  <ChevronRight
+                    size={13}
+                    className="repo-group-chevron"
+                    aria-hidden="true"
+                  />
+                  <span className={`repo-group-name ${variantClass}`}>
+                    {group.meta.label}
+                  </span>
+                  {!isExpanded && group.updateCount > 0 && (
+                    <span
+                      className="update-dot repo-group-update-dot"
+                      title={updateTooltip}
+                      aria-label={updateTooltip}
+                    />
+                  )}
+                  <span className="repo-group-count" aria-label={countAria}>
+                    {group.items.length}
+                  </span>
+                </button>
+                <div
+                  id={regionId}
+                  className={`repo-group-body ${isExpanded ? "" : "is-collapsed"}`}
+                  aria-hidden={!isExpanded}
+                >
+                  <div className="repo-group-inner">
+                    {group.items.map((repo, index) =>
+                      renderRepoItem(
+                        repo,
+                        index,
+                        true,
+                        isExpanded,
+                        group.meta.id,
+                        !isMobileView && !isSearching && group.items.length > 1,
+                      ),
+                    )}
+                  </div>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        filtered.map((repo, index) =>
+          renderRepoItem(
+            repo,
+            index,
+            false,
+            true,
+            null,
+            !isMobileView && !isSearching && filtered.length > 1,
+          ),
+        )
+      )}
+    </nav>
+  );
+
+  if (isMobileView) {
+    return (
+      <section
+        className="sidebar sidebar-mobile-list"
+        aria-label={t("mobile.nav.projects")}
+      >
+        <div className="sidebar-controls">
+          <div className="sidebar-search-row">
+            <div className="search-box">
+              <Search size={14} className="search-icon" />
+              <input
+                type="text"
+                placeholder={t("sidebar.searchPlaceholder")}
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                aria-label={t("sidebar.searchAria")}
+              />
+            </div>
+            <button
+              type="button"
+              className={`btn btn-icon sidebar-group-toggle ${isGrouped ? "active" : ""}`}
+              onClick={() => setIsGrouped((prev) => !prev)}
+              title={toggleTooltip}
+              aria-label={t("sidebar.viewToggleAria")}
+              aria-pressed={isGrouped}
+            >
+              {isGrouped ? <ListTree size={14} /> : <List size={14} />}
+            </button>
+          </div>
+        </div>
+        {repoListContent}
+      </section>
+    );
+  }
+
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
@@ -642,109 +785,7 @@ export function Sidebar({
         </button>
       </div>
 
-      <nav
-        ref={navRef}
-        className={`repo-list ${dragState ? "is-dragging" : ""}`}
-        aria-label={t("sidebar.reposAria")}
-      >
-        {filtered.length === 0 ? (
-          <p className="empty-list">
-            {repositories.length === 0
-              ? t("sidebar.emptyNoRepos")
-              : t("sidebar.emptyNoMatches")}
-          </p>
-        ) : isGrouped ? (
-          <div className="repo-groups">
-            {grouped.map((group) => {
-              const isExpanded =
-                isSearching || !collapsedGroups.has(group.meta.id);
-              const regionId = `sidebar-group-${group.meta.id}`;
-              const variantClass =
-                group.meta.variant !== "default"
-                  ? `provider-${group.meta.variant}`
-                  : "";
-              const countAria =
-                group.items.length === 1
-                  ? t("sidebar.groupCountAriaOne", {
-                      platform: group.meta.label,
-                    })
-                  : t("sidebar.groupCountAriaMany", {
-                      count: group.items.length,
-                      platform: group.meta.label,
-                    });
-              const updateTooltip =
-                group.updateCount === 1
-                  ? t("sidebar.groupHasUpdatesOne", {
-                      platform: group.meta.label,
-                    })
-                  : t("sidebar.groupHasUpdatesMany", {
-                      count: group.updateCount,
-                      platform: group.meta.label,
-                    });
-
-              return (
-                <section key={group.meta.id} className="repo-group">
-                  <button
-                    type="button"
-                    className={`repo-group-header ${isSearching ? "is-searching" : ""}`}
-                    onClick={() => toggleGroup(group.meta.id)}
-                    aria-expanded={isExpanded}
-                    aria-controls={regionId}
-                  >
-                    <ChevronRight
-                      size={13}
-                      className="repo-group-chevron"
-                      aria-hidden="true"
-                    />
-                    <span className={`repo-group-name ${variantClass}`}>
-                      {group.meta.label}
-                    </span>
-                    {!isExpanded && group.updateCount > 0 && (
-                      <span
-                        className="update-dot repo-group-update-dot"
-                        title={updateTooltip}
-                        aria-label={updateTooltip}
-                      />
-                    )}
-                    <span className="repo-group-count" aria-label={countAria}>
-                      {group.items.length}
-                    </span>
-                  </button>
-                  <div
-                    id={regionId}
-                    className={`repo-group-body ${isExpanded ? "" : "is-collapsed"}`}
-                    aria-hidden={!isExpanded}
-                  >
-                    <div className="repo-group-inner">
-                      {group.items.map((repo, index) =>
-                        renderRepoItem(
-                          repo,
-                          index,
-                          true,
-                          isExpanded,
-                          group.meta.id,
-                          !isSearching && group.items.length > 1,
-                        ),
-                      )}
-                    </div>
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        ) : (
-          filtered.map((repo, index) =>
-            renderRepoItem(
-              repo,
-              index,
-              false,
-              true,
-              null,
-              !isSearching && filtered.length > 1,
-            ),
-          )
-        )}
-      </nav>
+      {repoListContent}
 
       <div className="sidebar-footer">
         <button

@@ -264,3 +264,8 @@ export interface VirusTotalError {
   code: VirusTotalErrorCode;
   message: string;
 }
+
+export interface PlatformInfo {
+  platform: string;
+  isMobile: boolean;
+}

@@ -4,6 +4,7 @@ import App from "./App";
 import "./styles/theme.css";
 import "./styles/app.css";
 import "./styles/animations.css";
+import "./styles/mobile.css";
 import { I18nProvider, applyCachedLanguage } from "./i18n";
 import { applyCachedAppearance } from "./theme/theme";
 

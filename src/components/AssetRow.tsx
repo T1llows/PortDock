@@ -35,6 +35,8 @@ interface AssetRowProps {
   hasVirusTotalApiKey: boolean;
   scanState: AssetScanState;
   checksum?: ChecksumVerification | null;
+  isApk?: boolean;
+  highlightApk?: boolean;
   onScan: (asset: AssetInfo) => void;
   onDismissScan: (downloadUrl: string) => void;
   onDownload: (asset: AssetInfo) => void;
@@ -78,6 +80,8 @@ export function AssetRow({
   hasVirusTotalApiKey,
   scanState,
   checksum,
+  isApk = false,
+  highlightApk = false,
   onScan,
   onDismissScan,
   onDownload,
@@ -109,6 +113,7 @@ export function AssetRow({
 
   const rowClasses = [
     "asset-item",
+    highlightApk && isApk ? "is-apk-asset" : "",
     isScanning ? "is-vt-scanning" : "",
     isMalicious ? "is-vt-malicious" : "",
     isSuspicious ? "is-vt-suspicious" : "",
@@ -128,6 +133,11 @@ export function AssetRow({
     <li className={rowClasses}>
       <div className="asset-row-main">
         <span className="asset-name" title={asset.name}>
+          {highlightApk && isApk && (
+            <span className="badge badge-apk" title={t("asset.apkBadgeTitle")}>
+              {t("asset.apkBadge")}
+            </span>
+          )}
           {asset.name}
         </span>
 

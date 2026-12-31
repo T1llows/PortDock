@@ -10,7 +10,10 @@ pub mod virustotal;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use tauri::{Manager, RunEvent};
+use tauri::Manager;
+#[cfg(desktop)]
+use tauri::RunEvent;
+#[cfg(desktop)]
 use tauri_plugin_autostart::MacosLauncher;
 
 use crate::commands::AppState;
@@ -18,25 +21,29 @@ use crate::providers::ProviderRegistry;
 use crate::storage::Storage;
 
 /// CLI flag passed by the autostart entry so the app boots straight into the tray.
+#[cfg(desktop)]
 const START_HIDDEN_ARG: &str = "--minimized";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg_attr(mobile, allow(unused_mut))]
     let mut builder = tauri::Builder::default();
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            background::show_main_window(app);
-        }));
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+                background::show_main_window(app);
+            }))
+            .plugin(tauri_plugin_autostart::init(
+                MacosLauncher::LaunchAgent,
+                Some(vec![START_HIDDEN_ARG]),
+            ))
+            .on_window_event(background::handle_window_event);
     }
 
     let app = builder
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::init(
-            MacosLauncher::LaunchAgent,
-            Some(vec![START_HIDDEN_ARG]),
-        ))
-        .on_window_event(background::handle_window_event)
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -59,18 +66,25 @@ pub fn run() {
                 search_cache: Mutex::new(search::SearchCache::new()),
             });
 
-            background::setup_tray(app.handle())?;
+            #[cfg(desktop)]
+            {
+                background::setup_tray(app.handle())?;
+            }
             background::spawn_background_checker(app.handle().clone());
 
             // The window is created hidden (tauri.conf.json) to avoid a white flash.
-            let start_hidden = std::env::args().any(|arg| arg == START_HIDDEN_ARG);
-            if !start_hidden {
-                background::show_main_window(app.handle());
+            #[cfg(desktop)]
+            {
+                let start_hidden = std::env::args().any(|arg| arg == START_HIDDEN_ARG);
+                if !start_hidden {
+                    background::show_main_window(app.handle());
+                }
             }
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_platform_info,
             commands::list_repositories,
             commands::add_repository,
             commands::update_repository,
@@ -114,12 +128,15 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building PortDock");
 
-    app.run(|_app_handle, event| {
-        // Keep the Rust backend alive in the tray even if every window gets closed.
-        // `app.exit(..)` ("Salir por completo") carries an exit code and still quits.
-        if let RunEvent::ExitRequested { api, code, .. } = event {
-            if code.is_none() {
-                api.prevent_exit();
+    app.run(|_app_handle, _event| {
+        #[cfg(desktop)]
+        {
+            // Keep the Rust backend alive in the tray even if every window gets closed.
+            // `app.exit(..)` ("Salir por completo") carries an exit code and still quits.
+            if let RunEvent::ExitRequested { api, code, .. } = _event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
             }
         }
     });

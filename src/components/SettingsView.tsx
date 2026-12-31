@@ -60,6 +60,7 @@ interface SettingsViewProps {
   defaultInstallDir: string;
   defaultMinecraftDirs: DefaultMinecraftDirs;
   initialCategory?: SettingsCategory;
+  isMobile?: boolean;
   onClose: () => void;
   onReopenOnboarding: () => void;
   onSave: (settings: AppSettings) => Promise<void>;
@@ -200,6 +201,7 @@ export function SettingsView({
   defaultInstallDir,
   defaultMinecraftDirs,
   initialCategory = "general",
+  isMobile = false,
   onClose,
   onReopenOnboarding,
   onSave,
@@ -282,6 +284,20 @@ export function SettingsView({
     setActiveCategory(initialCategory);
   }, [initialCategory]);
 
+  const visibleCategories = useMemo(
+    () =>
+      isMobile
+        ? CATEGORIES.filter((cat) => cat.id !== "background")
+        : CATEGORIES,
+    [isMobile],
+  );
+
+  useEffect(() => {
+    if (isMobile && activeCategory === "background") {
+      setActiveCategory("general");
+    }
+  }, [isMobile, activeCategory]);
+
   useEffect(() => {
     return () => {
       window.clearTimeout(savedTimerRef.current);
@@ -323,11 +339,12 @@ export function SettingsView({
   }, [settings.virustotalApiKey]);
 
   useEffect(() => {
+    if (isMobile) return;
     api
       .getAutostart()
       .then(setAutostart)
       .catch(() => setAutostart(false));
-  }, []);
+  }, [isMobile]);
 
   useEffect(() => {
     getVersion()
@@ -416,7 +433,7 @@ export function SettingsView({
     const nextIndex = (currentIndex + delta + buttons.length) % buttons.length;
     const nextBtn = buttons[nextIndex];
     nextBtn.focus();
-    setActiveCategory(CATEGORIES[nextIndex].id);
+    setActiveCategory(visibleCategories[nextIndex].id);
     if (searchQuery.trim()) setSearchQuery("");
   }
 
@@ -430,8 +447,8 @@ export function SettingsView({
     return t("settings.intervalMinutes", { count: minutes });
   }
 
-  const searchIndex = useMemo<SearchEntry[]>(
-    () => [
+  const searchIndex = useMemo<SearchEntry[]>(() => {
+    const entries: SearchEntry[] = [
       {
         id: "language",
         category: "general",
@@ -536,9 +553,11 @@ export function SettingsView({
         description: t("settings.aboutPrivacyDesc"),
         keywords: t("settings.kw.privacy"),
       },
-    ],
-    [appVersion, t],
-  );
+    ];
+    return isMobile
+      ? entries.filter((entry) => entry.category !== "background")
+      : entries;
+  }, [appVersion, isMobile, t]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -1021,16 +1040,18 @@ export function SettingsView({
             <Check size={13} strokeWidth={2.5} aria-hidden="true" />
             {t("settings.savedBadge")}
           </span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm settings-close-btn"
-            onClick={onClose}
-            aria-label={t("settings.closeAria")}
-          >
-            <X size={14} aria-hidden="true" />
-            <span>{t("settings.closeLabel")}</span>
-            <kbd className="settings-kbd">Esc</kbd>
-          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm settings-close-btn"
+              onClick={onClose}
+              aria-label={t("settings.closeAria")}
+            >
+              <X size={14} aria-hidden="true" />
+              <span>{t("settings.closeLabel")}</span>
+              <kbd className="settings-kbd">Esc</kbd>
+            </button>
+          )}
         </div>
       </header>
 
@@ -1068,7 +1089,7 @@ export function SettingsView({
             aria-label={t("settings.navAria")}
             onKeyDown={handleNavKeyDown}
           >
-            {CATEGORIES.map((category) => {
+            {visibleCategories.map((category) => {
               const Icon = category.icon;
               const isActive = !normalizedQuery && activeCategory === category.id;
               const matchCount = matchesByCategory[category.id] ?? 0;
@@ -1219,58 +1240,76 @@ export function SettingsView({
                   </div>
 
                   <div id="setting-downloads" className={cardClass("setting-downloads")}>
-                    <h2>{t("settings.downloadsTitle")}</h2>
-                    <p className="settings-description">
-                      {t("settings.downloadsDescBefore")}
-                      <code>&lt;base&gt;/&lt;repo&gt;/</code>
-                      {t("settings.downloadsDescMid")}
-                      <code>{defaultInstallDir || "Desktop/PortDock_Ports"}</code>.
-                    </p>
+                    <h2>
+                      {isMobile
+                        ? t("settings.androidDownloadsTitle")
+                        : t("settings.downloadsTitle")}
+                    </h2>
+                    {isMobile ? (
+                      <>
+                        <p className="settings-description">
+                          {t("settings.androidDownloadsDesc")}
+                        </p>
+                        <div className="path-box">
+                          <Folder size={15} aria-hidden="true" />
+                          <code>{defaultInstallDir || "Downloads"}</code>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="settings-description">
+                          {t("settings.downloadsDescBefore")}
+                          <code>&lt;base&gt;/&lt;repo&gt;/</code>
+                          {t("settings.downloadsDescMid")}
+                          <code>{defaultInstallDir || "Desktop/PortDock_Ports"}</code>.
+                        </p>
 
-                    <label className="field">
-                      <span>{t("settings.baseDirLabel")}</span>
-                      <div className="token-input-row">
-                        <input
-                          type="text"
-                          value={baseInstallDir}
-                          onChange={(e) => setBaseInstallDir(e.target.value)}
-                          placeholder={defaultInstallDir || "Desktop/PortDock_Ports"}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => void handleBrowseBaseDir()}
-                        >
-                          <FolderOpen size={15} aria-hidden="true" />
-                          {t("common.browse")}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => void handleSaveBaseDir()}
-                          disabled={
-                            savingBaseDir ||
-                            baseInstallDir.trim() ===
-                              (settings.baseInstallDir ?? "").trim()
-                          }
-                        >
-                          <Save size={15} aria-hidden="true" />
-                          {savingBaseDir
-                            ? t("common.saving")
-                            : t("settings.saveBaseDir")}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-icon"
-                          onClick={() => void handleResetBaseDir()}
-                          title={t("settings.resetDefaultDir")}
-                          aria-label={t("settings.resetDefaultDir")}
-                          disabled={!baseInstallDir}
-                        >
-                          <RotateCcw size={15} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </label>
+                        <label className="field">
+                          <span>{t("settings.baseDirLabel")}</span>
+                          <div className="token-input-row">
+                            <input
+                              type="text"
+                              value={baseInstallDir}
+                              onChange={(e) => setBaseInstallDir(e.target.value)}
+                              placeholder={defaultInstallDir || "Desktop/PortDock_Ports"}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => void handleBrowseBaseDir()}
+                            >
+                              <FolderOpen size={15} aria-hidden="true" />
+                              {t("common.browse")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              onClick={() => void handleSaveBaseDir()}
+                              disabled={
+                                savingBaseDir ||
+                                baseInstallDir.trim() ===
+                                  (settings.baseInstallDir ?? "").trim()
+                              }
+                            >
+                              <Save size={15} aria-hidden="true" />
+                              {savingBaseDir
+                                ? t("common.saving")
+                                : t("settings.saveBaseDir")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-icon"
+                              onClick={() => void handleResetBaseDir()}
+                              title={t("settings.resetDefaultDir")}
+                              aria-label={t("settings.resetDefaultDir")}
+                              disabled={!baseInstallDir}
+                            >
+                              <RotateCcw size={15} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </label>
+                      </>
+                    )}
 
                     <SwitchRow
                       title={t("settings.autoExtractTitle")}
@@ -1298,173 +1337,177 @@ export function SettingsView({
                       }
                     />
 
-                    <div className="mc-dirs-section">
-                      <h3>{t("settings.mcSectionTitle")}</h3>
+                    {!isMobile && (
+                      <>
+                        <div className="mc-dirs-section">
+                          <h3>{t("settings.mcSectionTitle")}</h3>
 
-                      <label className="field">
-                        <span>{t("settings.mcModsDirLabel")}</span>
-                        <div className="token-input-row">
-                          <input
-                            type="text"
-                            value={mcModsDir}
-                            onChange={(e) => setMcModsDir(e.target.value)}
-                            placeholder={
-                              defaultMinecraftDirs.modsDir ||
-                              "%APPDATA%\\.minecraft\\mods"
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() => void handleBrowseMcModsDir()}
-                          >
-                            <FolderOpen size={15} aria-hidden="true" />
-                            {t("common.browse")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            onClick={() => void handleSaveMcModsDir()}
-                            disabled={
-                              savingMcModsDir ||
-                              mcModsDir.trim() ===
-                                (settings.minecraftModsDir ?? "").trim()
-                            }
-                          >
-                            <Save size={15} aria-hidden="true" />
-                            {savingMcModsDir
-                              ? t("common.saving")
-                              : t("settings.saveBaseDir")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon"
-                            onClick={() => void handleResetMcModsDir()}
-                            title={t("settings.mcModsDirReset")}
-                            aria-label={t("settings.mcModsDirReset")}
-                            disabled={!mcModsDir}
-                          >
-                            <RotateCcw size={15} aria-hidden="true" />
-                          </button>
+                          <label className="field">
+                            <span>{t("settings.mcModsDirLabel")}</span>
+                            <div className="token-input-row">
+                              <input
+                                type="text"
+                                value={mcModsDir}
+                                onChange={(e) => setMcModsDir(e.target.value)}
+                                placeholder={
+                                  defaultMinecraftDirs.modsDir ||
+                                  "%APPDATA%\\.minecraft\\mods"
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => void handleBrowseMcModsDir()}
+                              >
+                                <FolderOpen size={15} aria-hidden="true" />
+                                {t("common.browse")}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                onClick={() => void handleSaveMcModsDir()}
+                                disabled={
+                                  savingMcModsDir ||
+                                  mcModsDir.trim() ===
+                                    (settings.minecraftModsDir ?? "").trim()
+                                }
+                              >
+                                <Save size={15} aria-hidden="true" />
+                                {savingMcModsDir
+                                  ? t("common.saving")
+                                  : t("settings.saveBaseDir")}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-icon"
+                                onClick={() => void handleResetMcModsDir()}
+                                title={t("settings.mcModsDirReset")}
+                                aria-label={t("settings.mcModsDirReset")}
+                                disabled={!mcModsDir}
+                              >
+                                <RotateCcw size={15} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </label>
+
+                          <label className="field">
+                            <span>{t("settings.mcModpacksDirLabel")}</span>
+                            <div className="token-input-row">
+                              <input
+                                type="text"
+                                value={mcModpacksDir}
+                                onChange={(e) => setMcModpacksDir(e.target.value)}
+                                placeholder={
+                                  defaultMinecraftDirs.modpacksDir ||
+                                  "Desktop/PortDock_Ports/Modpacks"
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => void handleBrowseMcModpacksDir()}
+                              >
+                                <FolderOpen size={15} aria-hidden="true" />
+                                {t("common.browse")}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                onClick={() => void handleSaveMcModpacksDir()}
+                                disabled={
+                                  savingMcModpacksDir ||
+                                  mcModpacksDir.trim() ===
+                                    (settings.minecraftModpacksDir ?? "").trim()
+                                }
+                              >
+                                <Save size={15} aria-hidden="true" />
+                                {savingMcModpacksDir
+                                  ? t("common.saving")
+                                  : t("settings.saveBaseDir")}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-icon"
+                                onClick={() => void handleResetMcModpacksDir()}
+                                title={t("settings.mcModpacksDirReset")}
+                                aria-label={t("settings.mcModpacksDirReset")}
+                                disabled={!mcModpacksDir}
+                              >
+                                <RotateCcw size={15} aria-hidden="true" />
+                              </button>
+                            </div>
+                            <small className="field-hint">
+                              {t("settings.mcModpacksDirHint")}
+                            </small>
+                          </label>
                         </div>
-                      </label>
 
-                      <label className="field">
-                        <span>{t("settings.mcModpacksDirLabel")}</span>
-                        <div className="token-input-row">
-                          <input
-                            type="text"
-                            value={mcModpacksDir}
-                            onChange={(e) => setMcModpacksDir(e.target.value)}
-                            placeholder={
-                              defaultMinecraftDirs.modpacksDir ||
-                              "Desktop/PortDock_Ports/Modpacks"
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() => void handleBrowseMcModpacksDir()}
-                          >
-                            <FolderOpen size={15} aria-hidden="true" />
-                            {t("common.browse")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            onClick={() => void handleSaveMcModpacksDir()}
-                            disabled={
-                              savingMcModpacksDir ||
-                              mcModpacksDir.trim() ===
-                                (settings.minecraftModpacksDir ?? "").trim()
-                            }
-                          >
-                            <Save size={15} aria-hidden="true" />
-                            {savingMcModpacksDir
-                              ? t("common.saving")
-                              : t("settings.saveBaseDir")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-icon"
-                            onClick={() => void handleResetMcModpacksDir()}
-                            title={t("settings.mcModpacksDirReset")}
-                            aria-label={t("settings.mcModpacksDirReset")}
-                            disabled={!mcModpacksDir}
-                          >
-                            <RotateCcw size={15} aria-hidden="true" />
-                          </button>
-                        </div>
-                        <small className="field-hint">
-                          {t("settings.mcModpacksDirHint")}
-                        </small>
-                      </label>
-                    </div>
-
-                    <div className="repo-dir-section">
-                      <h3>{t("settings.customDirsTitle")}</h3>
-                      <p className="field-hint">{t("settings.customDirsDesc")}</p>
-                      {repositories.length === 0 ? (
-                        <p className="field-hint">
-                          {t("settings.customDirsEmpty")}
-                        </p>
-                      ) : (
-                        <div className="repo-dir-list">
-                          {repositories.map((repo) => {
-                            const effectiveBase =
-                              settings.baseInstallDir?.trim() ||
-                              defaultInstallDir ||
-                              "Desktop/PortDock_Ports";
-                            const sep = effectiveBase.includes("\\") ? "\\" : "/";
-                            const displayPath =
-                              repo.customInstallDir ??
-                              `${effectiveBase}${effectiveBase.endsWith(sep) ? "" : sep}${repo.repo}`;
-                            return (
-                              <div key={repo.id} className="repo-dir-row">
-                                <div className="repo-dir-info">
-                                  <div className="repo-dir-title">
-                                    <strong>{repo.alias}</strong>
-                                    <span className="field-hint">
-                                      {repo.owner}/{repo.repo}
-                                    </span>
-                                    {repo.customInstallDir && (
-                                      <span className="badge badge-latest">
-                                        {t("settings.customDirBadge")}
-                                      </span>
-                                    )}
+                        <div className="repo-dir-section">
+                          <h3>{t("settings.customDirsTitle")}</h3>
+                          <p className="field-hint">{t("settings.customDirsDesc")}</p>
+                          {repositories.length === 0 ? (
+                            <p className="field-hint">
+                              {t("settings.customDirsEmpty")}
+                            </p>
+                          ) : (
+                            <div className="repo-dir-list">
+                              {repositories.map((repo) => {
+                                const effectiveBase =
+                                  settings.baseInstallDir?.trim() ||
+                                  defaultInstallDir ||
+                                  "Desktop/PortDock_Ports";
+                                const sep = effectiveBase.includes("\\") ? "\\" : "/";
+                                const displayPath =
+                                  repo.customInstallDir ??
+                                  `${effectiveBase}${effectiveBase.endsWith(sep) ? "" : sep}${repo.repo}`;
+                                return (
+                                  <div key={repo.id} className="repo-dir-row">
+                                    <div className="repo-dir-info">
+                                      <div className="repo-dir-title">
+                                        <strong>{repo.alias}</strong>
+                                        <span className="field-hint">
+                                          {repo.owner}/{repo.repo}
+                                        </span>
+                                        {repo.customInstallDir && (
+                                          <span className="badge badge-latest">
+                                            {t("settings.customDirBadge")}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <code className="repo-dir-path" title={displayPath}>
+                                        {displayPath}
+                                      </code>
+                                    </div>
+                                    <div className="repo-dir-actions">
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() => void handlePickRepoDir(repo)}
+                                      >
+                                        <FolderOpen size={14} aria-hidden="true" />
+                                        {t("common.browse")}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-icon"
+                                        onClick={() => void handleResetRepoDir(repo)}
+                                        title={t("settings.useBaseDir")}
+                                        aria-label={t("settings.restoreBaseDirAria", {
+                                          alias: repo.alias,
+                                        })}
+                                        disabled={!repo.customInstallDir}
+                                      >
+                                        <RotateCcw size={14} aria-hidden="true" />
+                                      </button>
+                                    </div>
                                   </div>
-                                  <code className="repo-dir-path" title={displayPath}>
-                                    {displayPath}
-                                  </code>
-                                </div>
-                                <div className="repo-dir-actions">
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={() => void handlePickRepoDir(repo)}
-                                  >
-                                    <FolderOpen size={14} aria-hidden="true" />
-                                    {t("common.browse")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-icon"
-                                    onClick={() => void handleResetRepoDir(repo)}
-                                    title={t("settings.useBaseDir")}
-                                    aria-label={t("settings.restoreBaseDirAria", {
-                                      alias: repo.alias,
-                                    })}
-                                    disabled={!repo.customInstallDir}
-                                  >
-                                    <RotateCcw size={14} aria-hidden="true" />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      </>
+                    )}
                   </div>
 
                   <div id="setting-onboarding" className={cardClass("setting-onboarding")}>
@@ -1956,16 +1999,18 @@ export function SettingsView({
                           {t("settings.dataDirDescAfter")}
                         </small>
                       </span>
-                      <div className="setting-row-control">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => void handleOpenConfigDir()}
-                        >
-                          <FolderOpen size={14} aria-hidden="true" />
-                          {t("settings.aboutOpenConfigDir")}
-                        </button>
-                      </div>
+                      {!isMobile && (
+                        <div className="setting-row-control">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => void handleOpenConfigDir()}
+                          >
+                            <FolderOpen size={14} aria-hidden="true" />
+                            {t("settings.aboutOpenConfigDir")}
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <div className="path-box">
                       <Folder size={15} aria-hidden="true" />

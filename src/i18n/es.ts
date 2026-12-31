@@ -362,6 +362,8 @@ export const es: TranslationSchema = {
   "asset.sha512VerifiedTitle": "Integridad verificada · SHA-512: {hash}",
   "asset.shaUnavailable": "Sin checksum",
   "asset.shaUnavailableTitle": "La release no incluye checksum · SHA-256 calculado: {hash}",
+  "asset.apkBadge": "APK",
+  "asset.apkBadgeTitle": "Paquete instalable de Android",
 
   // SHA-256 mismatch modal
   "checksum.mismatchTitle": "La verificación SHA-256 falló",
@@ -488,6 +490,9 @@ export const es: TranslationSchema = {
     "Carpeta base donde se extraerán las descargas. Cada repositorio se guarda en ",
   "settings.downloadsDescMid":
     ". Si dejas el campo vacío, se usa la ruta por defecto: ",
+  "settings.androidDownloadsTitle": "Carpeta de descargas de Android",
+  "settings.androidDownloadsDesc":
+    "Los archivos descargados (.apk, .zip, mods) se guardan en esta carpeta de tu dispositivo.",
   "settings.baseDirLabel": "Carpeta base de instalación",
   "settings.resetDefaultDir": "Restaurar carpeta por defecto",
   "settings.autoExtractTitle": "Descomprimir .zip automáticamente",
@@ -818,4 +823,15 @@ export const es: TranslationSchema = {
   "compare.showOriginalNotes": "Ver notas originales",
   "compare.hideOriginalNotes": "Ocultar notas originales",
   "compare.originalNotesEmpty": "Esta release no incluye notas de versión.",
+
+  // Navegación móvil
+  "mobile.nav.aria": "Navegación principal",
+  "mobile.nav.home": "Inicio",
+  "mobile.nav.projects": "Proyectos",
+  "mobile.nav.explore": "Explorar",
+  "mobile.nav.settings": "Ajustes",
+  "mobile.topBar.projectsTitle": "Proyectos",
+  "mobile.topBar.backAria": "Volver",
+  "mobile.topBar.addAria": "Agregar repositorio",
+  "mobile.topBar.refreshAria": "Buscar actualizaciones",
 };

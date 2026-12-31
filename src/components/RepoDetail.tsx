@@ -54,6 +54,8 @@ interface RepoDetailProps {
   statusMessage: string | null;
   errorMessage: string | null;
   activeDownload: DownloadProgressEvent | null;
+  isMobile?: boolean;
+  isAndroid?: boolean;
   onCheckUpdates: (id: string) => void;
   onEditRepo: (repo: TrackedRepo) => void;
   onRemoveRepo: (id: string) => void;
@@ -95,6 +97,10 @@ function normalizeVersion(v: string | null | undefined): string {
   return (v ?? "").trim().replace(/^v/, "");
 }
 
+function isApkAsset(name: string): boolean {
+  return name.trim().toLowerCase().endsWith(".apk");
+}
+
 function findDefaultRelease(releases: ReleaseInfo[]): ReleaseInfo | null {
   if (releases.length === 0) return null;
   return (
@@ -123,6 +129,8 @@ export function RepoDetail({
   statusMessage,
   errorMessage,
   activeDownload,
+  isMobile = false,
+  isAndroid = false,
   onCheckUpdates,
   onEditRepo,
   onRemoveRepo,
@@ -363,6 +371,7 @@ export function RepoDetail({
   }, [modpackFilePath, completedModpack]);
 
   const showLaunchButton = !isModpack && !isMinecraftNonExecutable;
+  const prioritizeApk = Boolean(isAndroid || isMobile);
   const prefLoader = repo.preferredLoader ?? "";
   const prefVersion = repo.preferredGameVersion ?? "";
   const includePrereleases = Boolean(repo.includePrereleases);
@@ -505,6 +514,15 @@ export function RepoDetail({
     ? getReleaseMarkdownUrls(repo, activeRelease.tagName)
     : null;
   const canCompare = repo.cachedReleases.length >= 2;
+  const orderedAssets = useMemo(() => {
+    if (!activeRelease) return [];
+    if (!prioritizeApk) return activeRelease.assets;
+    return [...activeRelease.assets].sort((a, b) => {
+      const aApk = isApkAsset(a.name) ? 0 : 1;
+      const bApk = isApkAsset(b.name) ? 0 : 1;
+      return aApk - bApk;
+    });
+  }, [activeRelease, prioritizeApk]);
 
   return (
     <section className="detail-panel anim-switch-port">
@@ -559,15 +577,17 @@ export function RepoDetail({
             <Pencil size={15} />
           </button>
 
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => onOpenFolder(repo.id)}
-            title={repo.installPath ?? t("detail.openFolderDefaultTitle")}
-          >
-            <FolderOpen size={15} />
-            {t("detail.openFolder")}
-          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => onOpenFolder(repo.id)}
+              title={repo.installPath ?? t("detail.openFolderDefaultTitle")}
+            >
+              <FolderOpen size={15} />
+              {t("detail.openFolder")}
+            </button>
+          )}
 
           {isModpack ? (
             <button
@@ -589,7 +609,7 @@ export function RepoDetail({
               {t("detail.openModpack")}
             </button>
           ) : (
-            showLaunchButton && (
+            showLaunchButton && !isMobile && (
               <>
                 <button
                   type="button"
@@ -800,14 +820,16 @@ export function RepoDetail({
               <ExternalLink size={14} aria-hidden="true" />
               {t("detail.openWithLauncher")}
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm btn-external-only"
-              onClick={() => onOpenFolder(repo.id)}
-            >
-              <FolderOpen size={14} aria-hidden="true" />
-              {t("detail.openFolder")}
-            </button>
+            {!isMobile && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm btn-external-only"
+                onClick={() => onOpenFolder(repo.id)}
+              >
+                <FolderOpen size={14} aria-hidden="true" />
+                {t("detail.openFolder")}
+              </button>
+            )}
             {onDismissModpackBanner && (
               <button
                 type="button"
@@ -1067,7 +1089,7 @@ export function RepoDetail({
                   <p className="assets-empty">{t("detail.noAssets")}</p>
                 ) : (
                   <ul className="assets-list">
-                    {activeRelease.assets.map((asset) => (
+                    {orderedAssets.map((asset) => (
                       <AssetRow
                         key={asset.id}
                         asset={asset}
@@ -1078,6 +1100,8 @@ export function RepoDetail({
                           scanByAsset[asset.downloadUrl] ?? { kind: "idle" }
                         }
                         checksum={checksumByAsset[asset.downloadUrl] ?? null}
+                        isApk={isApkAsset(asset.name)}
+                        highlightApk={prioritizeApk}
                         onScan={(a) => void handleScanAsset(a)}
                         onDismissScan={handleDismissScan}
                         onDownload={(a) =>
