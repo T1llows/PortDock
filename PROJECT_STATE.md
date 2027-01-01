@@ -993,6 +993,24 @@ npm run tauri build
   - Tolera errores de red transitorios (`status === "retry"`) sin abortar el flujo en segundo plano, con límite de 5 fallos consecutivos solo en primer plano.
   - Nuevo botón secundario **"Ya autoricé, comprobar ahora"** / **"I've authorized, check now"** (`sync.checkNowBtn` / `sync.checkingNowBtn`) dentro de la tarjeta de Device Flow.
 - **Verificación:**
-  - `cargo check --manifest-path src-tauri\Cargo.toml --all-targets` (MSVC VS 18 BuildTools): ✅ OK (`15.03s`, 0 warnings).
+  - `cargo check --manifest-path src-tauri\Cargo.toml --all-targets` (Windows MSVC VS 18 BuildTools): ✅ OK (`15.03s`, 0 warnings).
   - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK (`4.11s`).
+  - **Sin `git push`.**
+
+### Botón condicional de Cloud Sync en Repositorios y "Actualizaciones disponibles" colapsable en Inicio (`v0.4.0`)
+
+- **Botón condicional de sincronización en Repositorios (`src/components/Sidebar.tsx`, `src/App.tsx`, `src/styles/app.css`, `src/styles/mobile.css`):**
+  - Nuevas props opcionales `syncConnected`, `isSyncing` y `onSyncNow` en `Sidebar`, conectadas en escritorio y móvil desde `App.tsx`.
+  - Solo se renderiza cuando `syncStatus.connected === true`: en **móvil** como botón compacto táctil (`42×42px`) junto a búsqueda/agrupación/reordenamiento, y en **escritorio** en `.sidebar-header-right` junto al contador de pendientes (`26×26px`).
+  - Muestra icono `Cloud` (`lucide-react`) en reposo y `RefreshCw` girando (`.spin`) mientras sincroniza. Al pulsarlo ejecuta `runSyncNow({ silent: false })` (`sync_now`), refresca siempre la lista de repositorios (`api.listRepositories()`) al completar en sincronización manual y muestra toast de confirmación o error.
+  - Cuando no hay cuenta conectada, no se renderiza ningún elemento adicional.
+- **Sección "Actualizaciones disponibles" colapsable en Inicio (`src/components/HomeView.tsx`, `src/styles/app.css`, `src/styles/animations.css`, `src/styles/mobile.css`):**
+  - Inicia **colapsada por defecto** (`updatesExpanded = false`), mostrando únicamente la cabecera compacta con título, contador y flecha `ChevronRight` / `ChevronDown` (`lucide-react`).
+  - Cabecera implementada como `<button>` accesible con `aria-expanded`, `aria-controls="home-updates-panel"`, `:focus-visible`, `min-height: 44px` en escritorio y `48px` en móvil.
+  - Animación suave `grid-template-rows` + `opacity` (`.home-section-body`) respetando `.app-paused` y `prefers-reduced-motion`, con `tabIndex={-1}` en filas ocultas al estar colapsado.
+- **i18n ES/EN (`src/i18n/types.ts`, `es.ts`, `en.ts`):**
+  - Añadidas claves `sidebar.syncNowTitle`, `sidebar.syncNowBusy`, `home.updatesToggleExpandAria` y `home.updatesToggleCollapseAria`. Sin emojis (solo iconos `lucide-react`).
+- **Verificación:**
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK (`4.38s`).
+  - Colores hex literales en `src/styles/app.css`, `src/styles/mobile.css` y `src/styles/animations.css`: ✅ `0` coincidencias.
   - **Sin `git push`.**

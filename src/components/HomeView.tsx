@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   Compass,
   Plus,
@@ -117,6 +119,7 @@ export function HomeView({
     loadHomeSyncDismissed,
   );
   const [avatarError, setAvatarError] = useState(false);
+  const [updatesExpanded, setUpdatesExpanded] = useState(false);
 
   useEffect(() => {
     setAvatarError(false);
@@ -379,67 +382,108 @@ export function HomeView({
 
       {pendingUpdates.length > 0 ? (
         <section className="home-section-card" aria-label={t("home.updatesTitle")}>
-          <div className="home-section-header">
+          <button
+            type="button"
+            className="home-section-header home-section-toggle"
+            onClick={() => setUpdatesExpanded((prev) => !prev)}
+            aria-expanded={updatesExpanded}
+            aria-controls="home-updates-panel"
+            aria-label={
+              updatesExpanded
+                ? t("home.updatesToggleCollapseAria", {
+                    count: pendingUpdates.length,
+                  })
+                : t("home.updatesToggleExpandAria", {
+                    count: pendingUpdates.length,
+                  })
+            }
+          >
             <h2>{t("home.updatesTitle")}</h2>
-            <span className="home-section-count mono">
-              {pendingUpdates.length}
+            <span className="home-section-header-meta">
+              <span className="home-section-count mono">
+                {pendingUpdates.length}
+              </span>
+              {updatesExpanded ? (
+                <ChevronDown
+                  size={15}
+                  className="home-section-chevron"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ChevronRight
+                  size={15}
+                  className="home-section-chevron"
+                  aria-hidden="true"
+                />
+              )}
             </span>
-          </div>
-          <div className="home-update-list">
-            {pendingUpdates.map((repo) => {
-              const providerInfo = getProviderDisplayInfo(repo);
-              const providerVariantClass =
-                providerInfo.variant !== "default"
-                  ? `provider-${providerInfo.variant}`
-                  : "";
-              const currentLabel =
-                repo.installedVersion ?? t("sidebar.uninstalled");
-              const latestLabel = repo.latestVersion ?? "—";
+          </button>
+          <div
+            id="home-updates-panel"
+            className={`home-section-body ${updatesExpanded ? "" : "is-collapsed"}`}
+            aria-hidden={!updatesExpanded}
+          >
+            <div className="home-section-inner">
+              <div className="home-update-list">
+                {pendingUpdates.map((repo) => {
+                  const providerInfo = getProviderDisplayInfo(repo);
+                  const providerVariantClass =
+                    providerInfo.variant !== "default"
+                      ? `provider-${providerInfo.variant}`
+                      : "";
+                  const currentLabel =
+                    repo.installedVersion ?? t("sidebar.uninstalled");
+                  const latestLabel = repo.latestVersion ?? "—";
 
-              return (
-                <button
-                  key={repo.id}
-                  type="button"
-                  className="home-update-row"
-                  onClick={() => onOpenRepo(repo.id)}
-                  aria-label={t("home.updatesOpenAria", { alias: repo.alias })}
-                >
-                  <div className="home-update-main">
-                    <span className="home-update-alias" title={repo.alias}>
-                      {repo.alias}
-                    </span>
-                    <span
-                      className={`badge badge-provider ${providerVariantClass}`}
-                      title={repo.baseUrl}
+                  return (
+                    <button
+                      key={repo.id}
+                      type="button"
+                      className="home-update-row"
+                      onClick={() => onOpenRepo(repo.id)}
+                      tabIndex={updatesExpanded ? undefined : -1}
+                      aria-label={t("home.updatesOpenAria", {
+                        alias: repo.alias,
+                      })}
                     >
-                      {providerInfo.label}
-                    </span>
-                  </div>
-                  <div className="home-update-versions">
-                    <span
-                      className="home-version-text mono"
-                      title={currentLabel}
-                    >
-                      {currentLabel}
-                    </span>
-                    <span className="version-arrow" aria-hidden="true">
-                      →
-                    </span>
-                    <span
-                      className="home-version-text mono is-latest"
-                      title={latestLabel}
-                    >
-                      {latestLabel}
-                    </span>
-                    <ArrowRight
-                      size={14}
-                      className="home-update-arrow"
-                      aria-hidden="true"
-                    />
-                  </div>
-                </button>
-              );
-            })}
+                      <div className="home-update-main">
+                        <span className="home-update-alias" title={repo.alias}>
+                          {repo.alias}
+                        </span>
+                        <span
+                          className={`badge badge-provider ${providerVariantClass}`}
+                          title={repo.baseUrl}
+                        >
+                          {providerInfo.label}
+                        </span>
+                      </div>
+                      <div className="home-update-versions">
+                        <span
+                          className="home-version-text mono"
+                          title={currentLabel}
+                        >
+                          {currentLabel}
+                        </span>
+                        <span className="version-arrow" aria-hidden="true">
+                          →
+                        </span>
+                        <span
+                          className="home-version-text mono is-latest"
+                          title={latestLabel}
+                        >
+                          {latestLabel}
+                        </span>
+                        <ArrowRight
+                          size={14}
+                          className="home-update-arrow"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </section>
       ) : (

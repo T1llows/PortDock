@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Cloud,
   Compass,
   GripVertical,
   Home,
@@ -115,6 +116,8 @@ interface SidebarProps {
   showExplore: boolean;
   showSettings: boolean;
   isCheckingAll: boolean;
+  syncConnected?: boolean;
+  isSyncing?: boolean;
   isMobileView?: boolean;
   onSearchChange: (value: string) => void;
   onOpenHome: () => void;
@@ -124,6 +127,7 @@ interface SidebarProps {
   onOpenAddModal: () => void;
   onOpenSettings: () => void;
   onCheckAll: () => void;
+  onSyncNow?: () => void;
 }
 
 export function Sidebar({
@@ -134,6 +138,8 @@ export function Sidebar({
   showExplore,
   showSettings,
   isCheckingAll,
+  syncConnected = false,
+  isSyncing = false,
   isMobileView = false,
   onSearchChange,
   onOpenHome,
@@ -143,6 +149,7 @@ export function Sidebar({
   onOpenAddModal,
   onOpenSettings,
   onCheckAll,
+  onSyncNow,
 }: SidebarProps) {
   const { t } = useI18n();
   const [isGrouped, setIsGrouped] = useState<boolean>(loadIsGrouped);
@@ -932,6 +939,30 @@ export function Sidebar({
             >
               {isGrouped ? <ListTree size={14} /> : <List size={14} />}
             </button>
+            {syncConnected && onSyncNow && (
+              <button
+                type="button"
+                className="btn btn-icon sidebar-sync-btn"
+                onClick={onSyncNow}
+                disabled={isSyncing}
+                title={
+                  isSyncing
+                    ? t("sidebar.syncNowBusy")
+                    : t("sidebar.syncNowTitle")
+                }
+                aria-label={
+                  isSyncing
+                    ? t("sidebar.syncNowBusy")
+                    : t("sidebar.syncNowTitle")
+                }
+              >
+                {isSyncing ? (
+                  <RefreshCw size={15} className="spin" aria-hidden="true" />
+                ) : (
+                  <Cloud size={15} aria-hidden="true" />
+                )}
+              </button>
+            )}
             <button
               type="button"
               className={`btn btn-secondary mobile-reorder-toggle ${isReorderMode ? "active" : ""}`}
@@ -1019,17 +1050,45 @@ export function Sidebar({
           <Home size={14} aria-hidden="true" />
           <span>{t("titlebar.home")}</span>
         </button>
-        {pendingCount > 0 && (
-          <span
-            className="pending-pill"
-            title={
-              pendingCount === 1
-                ? t("sidebar.pendingUpdatesOne")
-                : t("sidebar.pendingUpdatesMany", { count: pendingCount })
-            }
-          >
-            {pendingCount}
-          </span>
+        {(pendingCount > 0 || (syncConnected && onSyncNow)) && (
+          <div className="sidebar-header-right">
+            {pendingCount > 0 && (
+              <span
+                className="pending-pill"
+                title={
+                  pendingCount === 1
+                    ? t("sidebar.pendingUpdatesOne")
+                    : t("sidebar.pendingUpdatesMany", { count: pendingCount })
+                }
+              >
+                {pendingCount}
+              </span>
+            )}
+            {syncConnected && onSyncNow && (
+              <button
+                type="button"
+                className="btn btn-icon sidebar-sync-btn"
+                onClick={onSyncNow}
+                disabled={isSyncing}
+                title={
+                  isSyncing
+                    ? t("sidebar.syncNowBusy")
+                    : t("sidebar.syncNowTitle")
+                }
+                aria-label={
+                  isSyncing
+                    ? t("sidebar.syncNowBusy")
+                    : t("sidebar.syncNowTitle")
+                }
+              >
+                {isSyncing ? (
+                  <RefreshCw size={14} className="spin" aria-hidden="true" />
+                ) : (
+                  <Cloud size={14} aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </div>
         )}
       </div>
 

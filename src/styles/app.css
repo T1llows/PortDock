@@ -298,6 +298,33 @@ h3,
   padding: 10px 12px 6px;
 }
 
+.sidebar-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sidebar-sync-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border-color: var(--border);
+}
+
+.sidebar-sync-btn:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.sidebar-sync-btn:disabled {
+  opacity: 0.7;
+}
+
 .sidebar-home-btn {
   appearance: none;
   display: inline-flex;
@@ -4596,6 +4623,57 @@ button.vt-pill:hover {
   gap: 10px;
   padding: 12px 16px;
   border-bottom: var(--border-width) solid var(--border);
+}
+
+.home-section-toggle {
+  appearance: none;
+  width: 100%;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  border-bottom: var(--border-width) solid transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.home-section-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.home-section-toggle:focus-visible {
+  outline: 2px solid var(--border-active);
+  outline-offset: -2px;
+}
+
+.home-section-toggle[aria-expanded="true"] {
+  border-bottom-color: var(--border);
+}
+
+.home-section-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.home-section-chevron {
+  color: var(--text-faint);
+  flex-shrink: 0;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.home-section-toggle:hover .home-section-chevron {
+  color: var(--text-muted);
+}
+
+.home-section-inner {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .home-section-header h2 {

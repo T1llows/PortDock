@@ -30,6 +30,8 @@ export const en: TranslationSchema = {
   "sidebar.addRepo": "Add repository",
   "sidebar.explore": "Explore",
   "sidebar.checkAllTitle": "Check all for updates",
+  "sidebar.syncNowTitle": "Sync with cloud",
+  "sidebar.syncNowBusy": "Syncing...",
   "sidebar.reposAria": "Tracked repositories",
   "sidebar.emptyNoRepos": "No tracked repositories yet.",
   "sidebar.emptyNoMatches": "No matches found.",
@@ -70,6 +72,8 @@ export const en: TranslationSchema = {
   "home.kpiLastCheckJustNowCompact": "Now",
   "home.updatesTitle": "Available updates",
   "home.updatesOpenAria": "Open {alias} in downloads",
+  "home.updatesToggleExpandAria": "Show available updates ({count})",
+  "home.updatesToggleCollapseAria": "Hide available updates ({count})",
   "home.allUpToDateTitle": "All your projects are up to date",
   "home.allUpToDateDesc":
     "When a new release is available, it will appear here ready to download.",

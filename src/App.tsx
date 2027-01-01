@@ -235,7 +235,7 @@ export function App() {
         );
         const changed =
           result.added_local + result.updated_local + result.removed_local;
-        if (changed > 0) {
+        if (changed > 0 || !opts?.silent) {
           const freshRepos = await api.listRepositories();
           setRepositories(freshRepos);
         }
@@ -1283,6 +1283,8 @@ export function App() {
             showExplore={showExplore}
             showSettings={showSettings}
             isCheckingAll={isCheckingAll}
+            syncConnected={Boolean(syncStatus?.connected)}
+            isSyncing={isSyncing}
             onSearchChange={setSearchQuery}
             onOpenHome={openHome}
             onSelectRepo={openRepo}
@@ -1298,6 +1300,7 @@ export function App() {
               setShowSettings(true);
             }}
             onCheckAll={() => void handleCheckAll()}
+            onSyncNow={() => void runSyncNow({ silent: false })}
           />
         )}
 
@@ -1453,6 +1456,8 @@ export function App() {
             showExplore={showExplore}
             showSettings={showSettings}
             isCheckingAll={isCheckingAll}
+            syncConnected={Boolean(syncStatus?.connected)}
+            isSyncing={isSyncing}
             isMobileView
             onSearchChange={setSearchQuery}
             onOpenHome={openHome}
@@ -1469,6 +1474,7 @@ export function App() {
               setShowSettings(true);
             }}
             onCheckAll={() => void handleCheckAll()}
+            onSyncNow={() => void runSyncNow({ silent: false })}
           />
         ) : (
           <HomeView

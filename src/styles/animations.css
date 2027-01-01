@@ -409,6 +409,21 @@
   pointer-events: none;
 }
 
+.home-section-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--dur-slow) var(--ease-out),
+    opacity var(--dur-base) var(--ease-out);
+}
+
+.home-section-body.is-collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .repo-group-update-dot {
   animation: fade-in var(--dur-base) var(--ease-out) both;
 }

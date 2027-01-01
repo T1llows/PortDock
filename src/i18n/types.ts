@@ -34,6 +34,8 @@ export interface TranslationSchema {
   "sidebar.addRepo": string;
   "sidebar.explore": string;
   "sidebar.checkAllTitle": string;
+  "sidebar.syncNowTitle": string;
+  "sidebar.syncNowBusy": string;
   "sidebar.reposAria": string;
   "sidebar.emptyNoRepos": string;
   "sidebar.emptyNoMatches": string;
@@ -73,6 +75,8 @@ export interface TranslationSchema {
   "home.kpiLastCheckJustNowCompact": string;
   "home.updatesTitle": string;
   "home.updatesOpenAria": string;
+  "home.updatesToggleExpandAria": string;
+  "home.updatesToggleCollapseAria": string;
   "home.allUpToDateTitle": string;
   "home.allUpToDateDesc": string;
   "home.recentTitle": string;

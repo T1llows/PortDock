@@ -345,7 +345,8 @@
   font-size: 14px;
 }
 
-.platform-mobile .sidebar-mobile-list .sidebar-group-toggle {
+.platform-mobile .sidebar-mobile-list .sidebar-group-toggle,
+.platform-mobile .sidebar-mobile-list .sidebar-sync-btn {
   width: 42px;
   height: 42px;
   flex-shrink: 0;
@@ -794,6 +795,11 @@
 .platform-mobile .home-recent-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.platform-mobile .home-section-toggle {
+  min-height: 48px;
+  padding: 10px 14px;
 }
 
 .platform-mobile .home-update-row {
