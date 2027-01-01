@@ -431,6 +431,7 @@ export interface TranslationSchema {
   "settings.downloadsDescMid": string;
   "settings.androidDownloadsTitle": string;
   "settings.androidDownloadsDesc": string;
+  "settings.androidDownloadsPath": string;
   "settings.baseDirLabel": string;
   "settings.resetDefaultDir": string;
   "settings.autoExtractTitle": string;

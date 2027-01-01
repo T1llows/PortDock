@@ -81,7 +81,7 @@ export function usePlatform(): PlatformState {
   const platform =
     nativeInfo?.platform.toLowerCase() ?? (uaIsAndroid ? "android" : "desktop");
   const isAndroid = platform === "android";
-  const isMobile = Boolean(nativeInfo?.isMobile) || isNarrow;
+  const isMobile = Boolean(nativeInfo?.isMobile) || uaIsAndroid || isNarrow;
 
   useEffect(() => {
     const root = document.documentElement;

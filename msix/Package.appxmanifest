@@ -13,7 +13,7 @@
   <Identity
     Name="VicenteCaas.PortDock"
     Publisher="CN=E2549628-FFA3-433F-A9E8-4D0F958265C4"
-    Version="0.3.0.0"
+    Version="0.4.0.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

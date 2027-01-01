@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Keep Kotlin helper invoked via JNI from Rust (downloader.rs)
+-keep class com.portdock.app.PublicDownloads { *; }

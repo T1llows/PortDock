@@ -1,6 +1,6 @@
 [package]
 name = "portdock"
-version = "0.3.0"
+version = "0.4.0"
 description = "Open-source desktop release manager for GitHub, GitLab, Codeberg, and Gitea/Forgejo"
 edition = "2021"
 
@@ -32,3 +32,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 rfd = "0.15"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"

@@ -492,7 +492,8 @@ export const es: TranslationSchema = {
     ". Si dejas el campo vacío, se usa la ruta por defecto: ",
   "settings.androidDownloadsTitle": "Carpeta de descargas de Android",
   "settings.androidDownloadsDesc":
-    "Los archivos descargados (.apk, .zip, mods) se guardan en esta carpeta de tu dispositivo.",
+    "Los archivos descargados (.apk, .zip, mods) se guardan en la carpeta pública Descargas/PortDock de tu dispositivo.",
+  "settings.androidDownloadsPath": "Descargas/PortDock",
   "settings.baseDirLabel": "Carpeta base de instalación",
   "settings.resetDefaultDir": "Restaurar carpeta por defecto",
   "settings.autoExtractTitle": "Descomprimir .zip automáticamente",
@@ -827,10 +828,10 @@ export const es: TranslationSchema = {
   // Navegación móvil
   "mobile.nav.aria": "Navegación principal",
   "mobile.nav.home": "Inicio",
-  "mobile.nav.projects": "Proyectos",
+  "mobile.nav.projects": "Repositorios",
   "mobile.nav.explore": "Explorar",
   "mobile.nav.settings": "Ajustes",
-  "mobile.topBar.projectsTitle": "Proyectos",
+  "mobile.topBar.projectsTitle": "Repositorios",
   "mobile.topBar.backAria": "Volver",
   "mobile.topBar.addAria": "Agregar repositorio",
   "mobile.topBar.refreshAria": "Buscar actualizaciones",

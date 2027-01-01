@@ -983,6 +983,49 @@ pub async fn finalize_install(
             let _ = tokio::fs::remove_file(&pending.staged_file_path).await;
         }
     } else {
+        #[cfg(target_os = "android")]
+        let public_saved = {
+            let staged_clone = pending.staged_file_path.clone();
+            let name_clone = safe_asset_name.clone();
+            tokio::task::spawn_blocking(move || {
+                export_file_to_public_downloads(&staged_clone, &name_clone)
+            })
+            .await
+            .ok()
+            .flatten()
+        };
+
+        #[cfg(target_os = "android")]
+        if let Some(public_display_path) = public_saved {
+            let _ = tokio::fs::remove_file(&pending.staged_file_path).await;
+            saved_file_path_out = Some(public_display_path);
+            let install_path_str = "Download/PortDock".to_string();
+            let completion_message = format!("Guardado en {install_path_str}");
+            emit_progress(
+                &app,
+                &DownloadProgressEvent {
+                    download_id: pending.download_id,
+                    repo_id: pending.repo_id,
+                    release_tag: pending.release_tag,
+                    asset_name: pending.asset_name,
+                    stage: DownloadStage::Completed,
+                    downloaded_bytes: pending.downloaded_bytes,
+                    total_bytes: pending.total_bytes,
+                    percentage: 100.0,
+                    speed_bytes_per_sec: 0.0,
+                    message: Some(completion_message),
+                    checksum: Some(pending.checksum),
+                    saved_file_path: saved_file_path_out.clone(),
+                },
+            );
+            return Ok((
+                install_path_str,
+                backup_path_out,
+                false,
+                saved_file_path_out,
+            ));
+        }
+
         let dest_file = pending.target_install_dir.join(&safe_asset_name);
         if tokio::fs::rename(&pending.staged_file_path, &dest_file)
             .await
@@ -1038,6 +1081,86 @@ fn compute_percentage(downloaded: u64, total: Option<u64>) -> f64 {
     match total {
         Some(t) if t > 0 => ((downloaded as f64 / t as f64) * 100.0).min(100.0),
         _ => 0.0,
+    }
+}
+
+#[cfg(target_os = "android")]
+fn mime_type_for_download(file_name: &str) -> &'static str {
+    let lower = file_name.trim().to_ascii_lowercase();
+    if lower.ends_with(".apk") {
+        "application/vnd.android.package-archive"
+    } else if lower.ends_with(".zip") {
+        "application/zip"
+    } else if lower.ends_with(".jar") {
+        "application/java-archive"
+    } else if lower.ends_with(".mrpack") {
+        "application/x-modrinth-modpack+zip"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+#[cfg(target_os = "android")]
+fn export_file_to_public_downloads(source_path: &Path, file_name: &str) -> Option<String> {
+    use jni::objects::{JClass, JObject, JString, JValue};
+    use jni::JavaVM;
+    use std::mem::ManuallyDrop;
+
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
+    let mut env = vm.attach_current_thread().ok()?;
+
+    // Never drop the global Android Context reference.
+    let context = ManuallyDrop::new(unsafe { JObject::from_raw(ctx.context().cast()) });
+
+    let result = (|| -> jni::errors::Result<Option<String>> {
+        let class_loader = env
+            .call_method(&*context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+            .l()?;
+        let class_name = env.new_string("com.portdock.app.PublicDownloads")?;
+        let cls_obj = env
+            .call_method(
+                class_loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[JValue::Object(&class_name)],
+            )?
+            .l()?;
+        let helper_cls = JClass::from(cls_obj);
+
+        let src_jstr = env.new_string(source_path.to_string_lossy().as_ref())?;
+        let name_jstr = env.new_string(file_name)?;
+        let mime_jstr = env.new_string(mime_type_for_download(file_name))?;
+
+        let ret = env
+            .call_static_method(
+                helper_cls,
+                "saveToPublicDownloads",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[
+                    JValue::Object(&context),
+                    JValue::Object(&src_jstr),
+                    JValue::Object(&name_jstr),
+                    JValue::Object(&mime_jstr),
+                ],
+            )?
+            .l()?;
+
+        if ret.is_null() {
+            return Ok(None);
+        }
+
+        let ret_jstr = JString::from(ret);
+        let value: String = env.get_string(&ret_jstr)?.into();
+        Ok(Some(value))
+    })();
+
+    match result {
+        Ok(path) => path,
+        Err(_) => {
+            let _ = env.exception_clear();
+            None
+        }
     }
 }
 

@@ -734,18 +734,30 @@ export function App() {
           },
         }));
       }
+      const publicPrefix = "Download/PortDock";
+      const displayInstallPath = result.installPath.startsWith(publicPrefix)
+        ? result.installPath.replace(
+            publicPrefix,
+            t("settings.androidDownloadsPath"),
+          )
+        : result.installPath;
       const backupNote = result.backupPath
         ? t("app.downloadBackupNote", { path: result.backupPath })
         : "";
       const summary = result.extracted
         ? t("app.downloadInstalledExtracted", {
             version: releaseTag,
-            path: result.installPath,
+            path: displayInstallPath,
             backup: backupNote,
           })
         : t("app.downloadInstalledSaved", {
             version: releaseTag,
-            path: result.installPath,
+            path: result.savedFilePath?.startsWith(`${publicPrefix}/`)
+              ? result.savedFilePath.replace(
+                  publicPrefix,
+                  t("settings.androidDownloadsPath"),
+                )
+              : displayInstallPath,
             backup: backupNote,
           });
       setStatusByRepo((prev) => ({
@@ -828,12 +840,25 @@ export function App() {
     }
   }
 
+  function isExtractableZipAssetName(name: string): boolean {
+    const lower = name.trim().toLowerCase();
+    return (
+      lower.endsWith(".zip") &&
+      !lower.endsWith(".apk") &&
+      !lower.endsWith(".jar") &&
+      !lower.endsWith(".mrpack")
+    );
+  }
+
   async function handleDownloadAsset(
     repo: TrackedRepo,
     releaseTag: string,
     asset: AssetInfo,
   ) {
-    if (!settings.downloadSetupCompleted || isMinecraftProvider(repo.provider)) {
+    if (
+      !settings.downloadSetupCompleted &&
+      isExtractableZipAssetName(asset.name)
+    ) {
       let resolvedTargetDir: string | null = null;
       try {
         resolvedTargetDir = await api.resolveRepoDownloadDir(
@@ -843,15 +868,13 @@ export function App() {
       } catch {
         resolvedTargetDir = null;
       }
-      if (!settings.downloadSetupCompleted) {
-        setDownloadSetupModal({
-          repo,
-          releaseTag,
-          asset,
-          resolvedTargetDir,
-        });
-        return;
-      }
+      setDownloadSetupModal({
+        repo,
+        releaseTag,
+        asset,
+        resolvedTargetDir,
+      });
+      return;
     }
     await proceedWithDownload(repo, releaseTag, asset);
   }
@@ -1104,15 +1127,14 @@ export function App() {
       : selectedRepo
         ? "projects"
         : mobileTab;
-  const mobileTopBarTitle = showSettings
+  const mobileTopBarSection = showSettings
     ? t("settings.title")
     : showExplore
       ? t("explore.title")
-      : selectedRepo
-        ? selectedRepo.alias
-        : mobileTab === "projects"
-          ? t("mobile.topBar.projectsTitle")
-          : "PortDock";
+      : !selectedRepo && mobileTab === "projects"
+        ? t("mobile.topBar.projectsTitle")
+        : null;
+  const mobileTopBarTitle = selectedRepo ? selectedRepo.alias : "PortDock";
   const titleBarBreadcrumb = showSettings
     ? t("settings.title")
     : showExplore
@@ -1126,12 +1148,7 @@ export function App() {
       {isMobile ? (
         <MobileTopBar
           title={mobileTopBarTitle}
-          showLogo={
-            mobileTab === "home" &&
-            !showSettings &&
-            !showExplore &&
-            !selectedRepo
-          }
+          section={mobileTopBarSection}
           showBack={Boolean(selectedRepo) && !showSettings && !showExplore}
           onBack={() => {
             setSelectedId(null);

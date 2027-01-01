@@ -1252,7 +1252,7 @@ export function SettingsView({
                         </p>
                         <div className="path-box">
                           <Folder size={15} aria-hidden="true" />
-                          <code>{defaultInstallDir || "Downloads"}</code>
+                          <code>{t("settings.androidDownloadsPath")}</code>
                         </div>
                       </>
                     ) : (

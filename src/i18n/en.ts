@@ -485,7 +485,8 @@ export const en: TranslationSchema = {
     ". Leave empty to use the default path: ",
   "settings.androidDownloadsTitle": "Android downloads folder",
   "settings.androidDownloadsDesc":
-    "Downloaded files (.apk, .zip, mods) are saved to this folder on your device.",
+    "Downloaded files (.apk, .zip, mods) are saved to the public Downloads/PortDock folder on your device.",
+  "settings.androidDownloadsPath": "Downloads/PortDock",
   "settings.baseDirLabel": "Base install folder",
   "settings.resetDefaultDir": "Restore default folder",
   "settings.autoExtractTitle": "Extract .zip automatically",
@@ -815,10 +816,10 @@ export const en: TranslationSchema = {
   // Mobile navigation
   "mobile.nav.aria": "Main navigation",
   "mobile.nav.home": "Home",
-  "mobile.nav.projects": "Projects",
+  "mobile.nav.projects": "Repos",
   "mobile.nav.explore": "Explore",
   "mobile.nav.settings": "Settings",
-  "mobile.topBar.projectsTitle": "Projects",
+  "mobile.topBar.projectsTitle": "Repos",
   "mobile.topBar.backAria": "Go back",
   "mobile.topBar.addAria": "Add repository",
   "mobile.topBar.refreshAria": "Check for updates",

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!--
+      Maps the 1024x1024 PortDock SVG monogram into the 72dp x 72dp visible
+      adaptive-icon viewport (18..90), keeping the "P" comfortably inside
+      Android's 66dp circular safe zone with crisp proportional padding.
+    -->
+    <group
+        android:translateX="18"
+        android:translateY="18"
+        android:scaleX="0.0703125"
+        android:scaleY="0.0703125">
+        <group
+            android:translateX="-12"
+            android:translateY="26">
+            <path
+                android:fillColor="#F4F4F5"
+                android:fillType="evenOdd"
+                android:pathData="M272,746 L272,252 C272,222 296,198 326,198 L562,198 C690,198 776,276 776,392 C776,508 690,586 562,586 L408,586 L408,746 C408,762 396,774 380,774 L300,774 C284,774 272,762 272,746 Z M408,322 L408,462 L548,462 C604,462 638,434 638,392 C638,350 604,322 548,322 Z" />
+        </group>
+    </group>
+</vector>

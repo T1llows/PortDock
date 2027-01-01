@@ -4,7 +4,7 @@ import { useI18n } from "../i18n";
 
 interface MobileTopBarProps {
   title: string;
-  showLogo?: boolean;
+  section?: string | null;
   showBack?: boolean;
   onBack?: () => void;
   showRefresh?: boolean;
@@ -16,7 +16,7 @@ interface MobileTopBarProps {
 
 export function MobileTopBar({
   title,
-  showLogo = false,
+  section = null,
   showBack = false,
   onBack,
   showRefresh = false,
@@ -28,19 +28,22 @@ export function MobileTopBar({
   const { t } = useI18n();
 
   return (
-    <header className="mobile-topbar">
+    <header className={`mobile-topbar${showBack ? " is-detail" : ""}`}>
       <div className="mobile-topbar-left">
         {showBack && onBack ? (
-          <button
-            type="button"
-            className="mobile-topbar-btn"
-            onClick={onBack}
-            aria-label={t("mobile.topBar.backAria")}
-          >
-            <ArrowLeft size={20} aria-hidden="true" />
-          </button>
+          <>
+            <button
+              type="button"
+              className="mobile-topbar-btn"
+              onClick={onBack}
+              aria-label={t("mobile.topBar.backAria")}
+            >
+              <ArrowLeft size={20} aria-hidden="true" />
+            </button>
+            <h1 className="mobile-topbar-title">{title}</h1>
+          </>
         ) : (
-          showLogo && (
+          <>
             <img
               src={portdockLogo}
               alt=""
@@ -49,9 +52,19 @@ export function MobileTopBar({
               className="mobile-topbar-logo"
               aria-hidden="true"
             />
-          )
+            <h1 className="mobile-topbar-brand-heading">
+              <span className="mobile-topbar-brand">PortDock</span>
+              {section && (
+                <>
+                  <span className="mobile-topbar-sep" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="mobile-topbar-section">{section}</span>
+                </>
+              )}
+            </h1>
+          </>
         )}
-        <h1 className="mobile-topbar-title">{title}</h1>
       </div>
 
       <div className="mobile-topbar-actions">

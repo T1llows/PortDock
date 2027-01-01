@@ -6,7 +6,15 @@ src-tauri/target/
 node_modules/
 dist/
 dist-msix/
+dist-android/
 .vite/
+
+# Android generated build artifacts & signing keys
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+*.keystore
+*.jks
+keystore.properties
 
 # Environment & secrets
 .env
