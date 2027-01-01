@@ -32,12 +32,40 @@ interface HomeViewProps {
   isCheckingAll: boolean;
   syncStatus: SyncStatus | null;
   isSyncing: boolean;
+  isMobile?: boolean;
   onCheckAll: () => void;
   onOpenExplore: () => void;
   onOpenAddModal: () => void;
   onOpenRepo: (id: string) => void;
   onOpenSyncSettings: () => void;
   onSyncNow: () => void;
+}
+
+function formatCompactRelativeTime(
+  iso: string | null,
+  justNowLabel: string,
+  neverLabel: string,
+): string {
+  if (!iso) return neverLabel;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return neverLabel;
+
+  const absSeconds = Math.abs(Math.round((date.getTime() - Date.now()) / 1000));
+  if (absSeconds < 60) {
+    return justNowLabel;
+  }
+
+  const absMinutes = Math.round(absSeconds / 60);
+  if (absMinutes < 60) {
+    return `${absMinutes} m`;
+  }
+
+  const absHours = Math.round(absMinutes / 60);
+  if (absHours < 24) {
+    return `${absHours} h`;
+  }
+
+  return `${Math.round(absHours / 24)} d`;
 }
 
 function formatRelativeTime(
@@ -76,6 +104,7 @@ export function HomeView({
   isCheckingAll,
   syncStatus,
   isSyncing,
+  isMobile = false,
   onCheckAll,
   onOpenExplore,
   onOpenAddModal,
@@ -212,6 +241,12 @@ export function HomeView({
     t("home.kpiLastCheckNever"),
   );
 
+  const compactLastCheck = formatCompactRelativeTime(
+    latestCheckedAt,
+    t("home.kpiLastCheckJustNowCompact"),
+    t("home.kpiLastCheckNever"),
+  );
+
   return (
     <section className="home-view">
       <header className="home-header">
@@ -276,47 +311,69 @@ export function HomeView({
 
       <div className="home-kpi-grid">
         <div className="home-kpi-card">
-          <span className="home-kpi-label">{t("home.kpiTrackedLabel")}</span>
-          <span className="home-kpi-value mono">{repositories.length}</span>
-          <span className="home-kpi-sub" title={platformBreakdown}>
-            {platformBreakdown}
+          <span className="home-kpi-label">
+            {isMobile
+              ? t("home.kpiTrackedLabelCompact")
+              : t("home.kpiTrackedLabel")}
           </span>
+          <span className="home-kpi-value mono">{repositories.length}</span>
+          {!isMobile && (
+            <span className="home-kpi-sub" title={platformBreakdown}>
+              {platformBreakdown}
+            </span>
+          )}
         </div>
 
         <div className="home-kpi-card">
-          <span className="home-kpi-label">{t("home.kpiUpdatesLabel")}</span>
+          <span className="home-kpi-label">
+            {isMobile
+              ? t("home.kpiUpdatesLabelCompact")
+              : t("home.kpiUpdatesLabel")}
+          </span>
           {pendingUpdates.length > 0 ? (
             <>
               <span className="home-kpi-value mono is-warning">
                 {pendingUpdates.length}
               </span>
-              <span className="home-kpi-sub">{t("home.kpiUpdatesPending")}</span>
+              {!isMobile && (
+                <span className="home-kpi-sub">
+                  {t("home.kpiUpdatesPending")}
+                </span>
+              )}
             </>
           ) : (
             <>
               <span className="home-kpi-value is-success">
-                <CheckCircle2 size={18} aria-hidden="true" />
-                {t("home.kpiUpdatesUpToDate")}
+                <CheckCircle2 size={isMobile ? 16 : 18} aria-hidden="true" />
+                {isMobile ? "0" : t("home.kpiUpdatesUpToDate")}
               </span>
-              <span className="home-kpi-sub">{t("home.kpiUpdatesNone")}</span>
+              {!isMobile && (
+                <span className="home-kpi-sub">{t("home.kpiUpdatesNone")}</span>
+              )}
             </>
           )}
         </div>
 
         <div className="home-kpi-card">
-          <span className="home-kpi-label">{t("home.kpiLastCheckLabel")}</span>
-          <span
-            className="home-kpi-value home-kpi-value-text"
-            title={latestCheckedAt ? formatDate(latestCheckedAt) : undefined}
-          >
-            {relativeLastCheck}
+          <span className="home-kpi-label">
+            {isMobile
+              ? t("home.kpiLastCheckLabelCompact")
+              : t("home.kpiLastCheckLabel")}
           </span>
           <span
-            className="home-kpi-sub"
+            className={`home-kpi-value ${isMobile ? "mono" : "home-kpi-value-text"}`}
             title={latestCheckedAt ? formatDate(latestCheckedAt) : undefined}
           >
-            {latestCheckedAt ? formatDate(latestCheckedAt) : "—"}
+            {isMobile ? compactLastCheck : relativeLastCheck}
           </span>
+          {!isMobile && (
+            <span
+              className="home-kpi-sub"
+              title={latestCheckedAt ? formatDate(latestCheckedAt) : undefined}
+            >
+              {latestCheckedAt ? formatDate(latestCheckedAt) : "—"}
+            </span>
+          )}
         </div>
       </div>
 

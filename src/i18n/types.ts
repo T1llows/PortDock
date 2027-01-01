@@ -59,13 +59,18 @@ export interface TranslationSchema {
   "home.actionExplore": string;
   "home.actionAddRepo": string;
   "home.kpiTrackedLabel": string;
+  "home.kpiTrackedLabelCompact": string;
   "home.kpiUpdatesLabel": string;
+  "home.kpiUpdatesLabelCompact": string;
   "home.kpiUpdatesPending": string;
+  "home.kpiUpdatesPendingCompact": string;
   "home.kpiUpdatesUpToDate": string;
   "home.kpiUpdatesNone": string;
   "home.kpiLastCheckLabel": string;
+  "home.kpiLastCheckLabelCompact": string;
   "home.kpiLastCheckNever": string;
   "home.kpiLastCheckJustNow": string;
+  "home.kpiLastCheckJustNowCompact": string;
   "home.updatesTitle": string;
   "home.updatesOpenAria": string;
   "home.allUpToDateTitle": string;
@@ -785,6 +790,24 @@ export interface TranslationSchema {
   "mobile.topBar.backAria": string;
   "mobile.topBar.addAria": string;
   "mobile.topBar.refreshAria": string;
+  "mobile.repos.title": string;
+  "mobile.repos.subtitleAllUpToDate": string;
+  "mobile.repos.subtitleWithUpdatesOne": string;
+  "mobile.repos.subtitleWithUpdatesMany": string;
+  "mobile.repos.subtitleEmpty": string;
+  "mobile.repos.filterAria": string;
+  "mobile.repos.filterAll": string;
+  "mobile.repos.filterUpdates": string;
+  "mobile.repos.filterUpToDate": string;
+  "mobile.repos.badgeUpdate": string;
+  "mobile.repos.badgeUpToDate": string;
+  "mobile.repos.emptyFiltered": string;
+  "mobile.repos.reorderBtn": string;
+  "mobile.repos.reorderToggleAria": string;
+  "mobile.repos.reorderActiveLabel": string;
+  "mobile.repos.reorderDone": string;
+  "mobile.repos.moveUpAria": string;
+  "mobile.repos.moveDownAria": string;
 }
 
 export type TranslationKey = keyof TranslationSchema;

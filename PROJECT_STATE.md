@@ -954,3 +954,28 @@ npm run tauri build
   - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK.
   - Colores hex literales en `src/styles/app.css` y `src/styles/mobile.css`: ✅ `0` coincidencias.
   - **Sin `git push`.**
+
+### Pulido de UI móvil Android y reordenamiento táctil (`v0.4.0`)
+
+- **Inicio móvil (`src/components/HomeView.tsx`, `src/App.tsx`, `src/styles/mobile.css`):**
+  - Las 3 tarjetas KPI (`Seguidos`, `Updates`, `Revisado`) pasan de pila vertical a **fila horizontal de 3 columnas** (`grid-template-columns: repeat(3, minmax(0, 1fr))`, `gap: 8px`) tanto en vertical como en horizontal.
+  - Padding, tipografía y valores compactos en móvil (`5`, `4`, `22 h`) con `isMobile` prop para no alterar el escritorio (`>= 768px`), acercando la lista de actualizaciones disponibles sobre el pliegue.
+  - Espaciados verticales del encabezado y botones de acción rápida más ajustados en móvil.
+- **Repositorios móvil (`src/components/Sidebar.tsx`, `src/styles/mobile.css`):**
+  - Encabezado móvil consistente con Explorar (`Repositorios` / `Repositories` + subtítulo de 1 línea con total seguido y actualizaciones pendientes).
+  - Fila horizontal de pills táctiles de filtro debajo del buscador: `Todos`, `Actualizaciones` (acento ámbar cuando `> 0`) y `Al día` con contadores en monospace.
+  - Tarjetas mejoradas (`.mobile-repo-card`) con nombre, slug `owner/repo`, diff de versión (`v3.1.1 → v3.3.0`), pill de estado (`Actualización` ámbar / `Al día` verde sobrio) e icono `ChevronRight` de `lucide-react` (`min-height: 62px`).
+  - Grupos por plataforma expandidos por defecto en móvil cuando el total de repositorios es `<= 12` (salvo que el usuario los colapse manualmente).
+- **Reordenamiento táctil en móvil (`src/components/Sidebar.tsx`, `src/styles/mobile.css`):**
+  - Botón compacto `Reordenar` / `Reorder` (`ArrowUpDown`) junto al toggle de agrupación; se deshabilita y sale del modo automáticamente si hay búsqueda o filtro de estado activo.
+  - Banner superior sutil `Modo reordenar activo` con botón `Listo` / `Done`.
+  - Cada tarjeta reemplaza pill/chevron por botones táctiles `38×38px` **Subir** (`ChevronUp`) y **Bajar** (`ChevronDown`), deshabilitados en los límites y persistiendo inmediatamente vía `onReorderRepos` (`reorder_repositories`). Sin interferir con el scroll vertical táctil.
+- **Ajustes móvil (`src/styles/mobile.css`):**
+  - Restaurado el título principal `Ajustes` / `Settings` (`20px`, `font-weight: 600`) con la misma tipografía que `Explorar` y `Repositorios`.
+  - `.settings-header-meta` sacado del flujo vertical (`position: absolute`) en móvil para eliminar el hueco en blanco sobre la línea divisoria antes del buscador.
+- **i18n ES/EN (`src/i18n/types.ts`, `es.ts`, `en.ts`):**
+  - Añadidas claves `home.kpi*Compact` y `mobile.repos.*` en ambos idiomas; **0 emojis** (solo iconos `lucide-react`).
+- **Verificación:**
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK (`4.13s`).
+  - Colores hex literales en `src/styles/mobile.css`: ✅ `0` coincidencias.
+  - **Sin `git push`.**

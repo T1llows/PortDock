@@ -1477,6 +1477,7 @@ export function App() {
             isCheckingAll={isCheckingAll}
             syncStatus={syncStatus}
             isSyncing={isSyncing}
+            isMobile={isMobile}
             onCheckAll={() => void handleCheckAll()}
             onOpenExplore={() => {
               setShowExplore(true);

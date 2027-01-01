@@ -8,7 +8,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  ArrowUpDown,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Compass,
   GripVertical,
   Home,
@@ -146,6 +149,13 @@ export function Sidebar({
   const [collapsedGroups, setCollapsedGroups] = useState<
     Set<SidebarPlatformGroupId>
   >(loadCollapsedGroups);
+  const [mobileManualCollapsed, setMobileManualCollapsed] = useState<
+    Set<SidebarPlatformGroupId>
+  >(() => new Set());
+  const [mobileStatusFilter, setMobileStatusFilter] = useState<
+    "all" | "updates" | "uptodate"
+  >("all");
+  const [isReorderMode, setIsReorderMode] = useState(false);
   const [dragState, setDragState] = useState<DragState | null>(null);
 
   const navRef = useRef<HTMLElement | null>(null);
@@ -260,12 +270,26 @@ export function Sidebar({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
+  const isMobileFiltered =
+    isMobileView && (isSearching || mobileStatusFilter !== "all");
 
   useEffect(() => {
     if (isSearching) {
       endDrag(false);
     }
   }, [isSearching, endDrag]);
+
+  useEffect(() => {
+    if (isMobileFiltered && isReorderMode) {
+      setIsReorderMode(false);
+    }
+  }, [isMobileFiltered, isReorderMode]);
+
+  useEffect(() => {
+    if (!isMobileView && isReorderMode) {
+      setIsReorderMode(false);
+    }
+  }, [isMobileView, isReorderMode]);
 
   useEffect(() => {
     endDrag(false);
@@ -420,6 +444,12 @@ export function Sidebar({
   const filtered = useMemo(
     () =>
       repositories.filter((repo) => {
+        if (isMobileView && mobileStatusFilter === "updates" && !repo.hasUpdate) {
+          return false;
+        }
+        if (isMobileView && mobileStatusFilter === "uptodate" && repo.hasUpdate) {
+          return false;
+        }
         if (!normalizedQuery) return true;
         return (
           repo.alias.toLowerCase().includes(normalizedQuery) ||
@@ -428,14 +458,27 @@ export function Sidebar({
           repo.baseUrl.toLowerCase().includes(normalizedQuery)
         );
       }),
-    [repositories, normalizedQuery],
+    [repositories, normalizedQuery, isMobileView, mobileStatusFilter],
   );
 
   const grouped = useMemo(() => groupReposByPlatform(filtered), [filtered]);
   const pendingCount = repositories.filter((r) => r.hasUpdate).length;
+  const upToDateCount = repositories.length - pendingCount;
 
   const toggleGroup = (groupId: SidebarPlatformGroupId) => {
     if (isSearching) return;
+    if (isMobileView && repositories.length <= 12) {
+      setMobileManualCollapsed((prev) => {
+        const next = new Set(prev);
+        if (next.has(groupId)) {
+          next.delete(groupId);
+        } else {
+          next.add(groupId);
+        }
+        return next;
+      });
+      return;
+    }
     setCollapsedGroups((prev) => {
       const next = new Set(prev);
       if (next.has(groupId)) {
@@ -447,6 +490,55 @@ export function Sidebar({
     });
   };
 
+  const handleMoveRepo = (
+    repoId: string,
+    direction: -1 | 1,
+    groupId: SidebarPlatformGroupId | null,
+  ) => {
+    const currentRepos = repositoriesRef.current;
+    let nextRepos: TrackedRepo[];
+
+    if (groupId === null) {
+      const idx = currentRepos.findIndex((r) => r.id === repoId);
+      const targetIdx = idx + direction;
+      if (idx === -1 || targetIdx < 0 || targetIdx >= currentRepos.length) {
+        return;
+      }
+      nextRepos = [...currentRepos];
+      const [moved] = nextRepos.splice(idx, 1);
+      nextRepos.splice(targetIdx, 0, moved);
+    } else {
+      const indices: number[] = [];
+      const groupItems: TrackedRepo[] = [];
+      currentRepos.forEach((repo, i) => {
+        if (getSidebarPlatformGroupId(repo) === groupId) {
+          indices.push(i);
+          groupItems.push(repo);
+        }
+      });
+      const idx = groupItems.findIndex((r) => r.id === repoId);
+      const targetIdx = idx + direction;
+      if (idx === -1 || targetIdx < 0 || targetIdx >= groupItems.length) {
+        return;
+      }
+      const nextGroup = [...groupItems];
+      const [moved] = nextGroup.splice(idx, 1);
+      nextGroup.splice(targetIdx, 0, moved);
+
+      nextRepos = [...currentRepos];
+      indices.forEach((repoIdx, i) => {
+        nextRepos[repoIdx] = nextGroup[i];
+      });
+    }
+
+    const changed = nextRepos.some(
+      (repo, i) => repo.id !== currentRepos[i].id,
+    );
+    if (changed) {
+      onReorderReposRef.current(nextRepos.map((r) => r.id));
+    }
+  };
+
   const renderRepoItem = (
     repo: TrackedRepo,
     index: number,
@@ -454,6 +546,7 @@ export function Sidebar({
     isFocusable: boolean,
     groupId: SidebarPlatformGroupId | null,
     canDrag: boolean,
+    listLength: number,
   ) => {
     const isSelected = !showSettings && !showExplore && repo.id === selectedId;
     const isDraggingThis = dragState?.draggedId === repo.id;
@@ -468,6 +561,121 @@ export function Sidebar({
       !inGroup && providerInfo.variant !== "default"
         ? `provider-${providerInfo.variant}`
         : "";
+
+    if (isMobileView) {
+      const mobileCardClasses = [
+        "mobile-repo-card",
+        isSelected ? "active" : "",
+        isReorderMode ? "is-reordering" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const canMoveUp = index > 0;
+      const canMoveDown = index < listLength - 1;
+
+      const cardInfo = (
+        <div className="mobile-repo-card-main">
+          <div className="mobile-repo-card-top">
+            <span className="repo-alias">{repo.alias}</span>
+            {showProviderMeta && (
+              <span
+                className={`repo-provider-meta ${providerVariantClass}`}
+                title={repo.baseUrl}
+              >
+                {providerLabel}
+              </span>
+            )}
+          </div>
+          <span className="repo-slug">
+            {repo.owner}/{repo.repo}
+          </span>
+          <div className="repo-meta">
+            <span
+              className={`version-tag ${repo.installedVersion ? "" : "uninstalled"}`}
+              title={repo.installedVersion ?? t("sidebar.uninstalled")}
+            >
+              {repo.installedVersion ?? t("sidebar.uninstalled")}
+            </span>
+            <span className="version-arrow">→</span>
+            <span
+              className="version-tag latest"
+              title={repo.latestVersion ?? undefined}
+            >
+              {repo.latestVersion ?? "—"}
+            </span>
+          </div>
+        </div>
+      );
+
+      if (isReorderMode) {
+        return (
+          <div
+            key={repo.id}
+            className={mobileCardClasses}
+            data-repo-id={repo.id}
+            data-repo-group={groupId ?? "flat"}
+          >
+            {cardInfo}
+            <div className="mobile-repo-reorder-actions">
+              <button
+                type="button"
+                className="mobile-reorder-step-btn"
+                disabled={!canMoveUp}
+                onClick={() => handleMoveRepo(repo.id, -1, groupId)}
+                aria-label={t("mobile.repos.moveUpAria", { alias: repo.alias })}
+              >
+                <ChevronUp size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="mobile-reorder-step-btn"
+                disabled={!canMoveDown}
+                onClick={() => handleMoveRepo(repo.id, 1, groupId)}
+                aria-label={t("mobile.repos.moveDownAria", {
+                  alias: repo.alias,
+                })}
+              >
+                <ChevronDown size={18} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <button
+          key={repo.id}
+          type="button"
+          className={mobileCardClasses}
+          data-repo-id={repo.id}
+          data-repo-group={groupId ?? "flat"}
+          onClick={() => onSelectRepo(repo.id)}
+          aria-current={isSelected ? "true" : undefined}
+          tabIndex={isFocusable ? undefined : -1}
+        >
+          {cardInfo}
+          <div className="mobile-repo-card-right">
+            {repo.hasUpdate ? (
+              <span className="mobile-repo-status-pill is-update">
+                {t("mobile.repos.badgeUpdate")}
+              </span>
+            ) : (
+              repo.latestVersion && (
+                <span className="mobile-repo-status-pill is-uptodate">
+                  {t("mobile.repos.badgeUpToDate")}
+                </span>
+              )
+            )}
+            <ChevronRight
+              size={16}
+              className="mobile-repo-chevron"
+              aria-hidden="true"
+            />
+          </div>
+        </button>
+      );
+    }
 
     const itemClasses = [
       "repo-item",
@@ -570,13 +778,18 @@ export function Sidebar({
         <p className="empty-list">
           {repositories.length === 0
             ? t("sidebar.emptyNoRepos")
-            : t("sidebar.emptyNoMatches")}
+            : isMobileView && mobileStatusFilter !== "all" && !isSearching
+              ? t("mobile.repos.emptyFiltered")
+              : t("sidebar.emptyNoMatches")}
         </p>
       ) : isGrouped ? (
         <div className="repo-groups">
           {grouped.map((group) => {
-            const isExpanded =
-              isSearching || !collapsedGroups.has(group.meta.id);
+            const isExpanded = isSearching
+              ? true
+              : isMobileView && repositories.length <= 12
+                ? !mobileManualCollapsed.has(group.meta.id)
+                : !collapsedGroups.has(group.meta.id);
             const regionId = `sidebar-group-${group.meta.id}`;
             const variantClass =
               group.meta.variant !== "default"
@@ -643,6 +856,7 @@ export function Sidebar({
                         isExpanded,
                         group.meta.id,
                         !isMobileView && !isSearching && group.items.length > 1,
+                        group.items.length,
                       ),
                     )}
                   </div>
@@ -660,6 +874,7 @@ export function Sidebar({
             true,
             null,
             !isMobileView && !isSearching && filtered.length > 1,
+            filtered.length,
           ),
         )
       )}
@@ -667,11 +882,34 @@ export function Sidebar({
   );
 
   if (isMobileView) {
+    const mobileSubtitle =
+      repositories.length === 0
+        ? t("mobile.repos.subtitleEmpty")
+        : pendingCount === 0
+          ? t("mobile.repos.subtitleAllUpToDate", {
+              count: repositories.length,
+            })
+          : pendingCount === 1
+            ? t("mobile.repos.subtitleWithUpdatesOne", {
+                count: repositories.length,
+              })
+            : t("mobile.repos.subtitleWithUpdatesMany", {
+                count: repositories.length,
+                updates: pendingCount,
+              });
+
+    const canToggleReorder = !isMobileFiltered && repositories.length > 1;
+
     return (
       <section
         className="sidebar sidebar-mobile-list"
         aria-label={t("mobile.nav.projects")}
       >
+        <header className="mobile-repos-header">
+          <h1>{t("mobile.repos.title")}</h1>
+          <p className="mobile-repos-subtitle">{mobileSubtitle}</p>
+        </header>
+
         <div className="sidebar-controls">
           <div className="sidebar-search-row">
             <div className="search-box">
@@ -694,7 +932,73 @@ export function Sidebar({
             >
               {isGrouped ? <ListTree size={14} /> : <List size={14} />}
             </button>
+            <button
+              type="button"
+              className={`btn btn-secondary mobile-reorder-toggle ${isReorderMode ? "active" : ""}`}
+              onClick={() => setIsReorderMode((prev) => !prev)}
+              disabled={!canToggleReorder}
+              aria-label={t("mobile.repos.reorderToggleAria")}
+              aria-pressed={isReorderMode}
+            >
+              <ArrowUpDown size={14} aria-hidden="true" />
+              <span>{t("mobile.repos.reorderBtn")}</span>
+            </button>
           </div>
+
+          <div
+            className="mobile-repos-filters"
+            role="tablist"
+            aria-label={t("mobile.repos.filterAria")}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileStatusFilter === "all"}
+              className={`mobile-filter-pill ${mobileStatusFilter === "all" ? "active" : ""}`}
+              onClick={() => setMobileStatusFilter("all")}
+            >
+              <span>{t("mobile.repos.filterAll")}</span>
+              <span className="mobile-filter-count mono">
+                {repositories.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileStatusFilter === "updates"}
+              className={`mobile-filter-pill ${mobileStatusFilter === "updates" ? "active" : ""} ${pendingCount > 0 ? "has-updates" : ""}`}
+              onClick={() => setMobileStatusFilter("updates")}
+            >
+              <span>{t("mobile.repos.filterUpdates")}</span>
+              <span className="mobile-filter-count mono">{pendingCount}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileStatusFilter === "uptodate"}
+              className={`mobile-filter-pill ${mobileStatusFilter === "uptodate" ? "active" : ""}`}
+              onClick={() => setMobileStatusFilter("uptodate")}
+            >
+              <span>{t("mobile.repos.filterUpToDate")}</span>
+              <span className="mobile-filter-count mono">{upToDateCount}</span>
+            </button>
+          </div>
+
+          {isReorderMode && (
+            <div className="mobile-reorder-banner" role="status">
+              <span className="mobile-reorder-banner-text">
+                <ArrowUpDown size={14} aria-hidden="true" />
+                <span>{t("mobile.repos.reorderActiveLabel")}</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm mobile-reorder-done-btn"
+                onClick={() => setIsReorderMode(false)}
+              >
+                {t("mobile.repos.reorderDone")}
+              </button>
+            </div>
+          )}
         </div>
         {repoListContent}
       </section>
