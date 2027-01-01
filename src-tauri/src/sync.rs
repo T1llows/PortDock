@@ -82,6 +82,19 @@ pub struct DeviceLoginStart {
     pub interval: u64,
 }
 
+/// Outcome of a single Device Flow status check (`sync_check_device_login`).
+/// Distinguishes real OAuth statuses from transient network hiccups.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum DeviceLoginCheckResult {
+    Authorized { account: SyncAccountProfile },
+    Pending { interval: u64 },
+    SlowDown { interval: u64 },
+    Expired,
+    Denied,
+    Retry { message: String },
+}
+
 /// Sanitized sync status returned by `sync_get_status`, `sync_set_auto_sync`, and `sync_disconnect`.
 /// Never exposes the raw OAuth access token.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -416,10 +429,153 @@ pub async fn start_device_login(client: &Client) -> Result<DeviceLoginStart, Syn
     })
 }
 
+/// Performs a single resilient check against GitHub's OAuth token endpoint.
+/// Uses a fresh HTTP client so suspended/aborted TCP sockets on Android are never reused.
+/// Returns `(result, Some(access_token))` only when `status == Authorized`.
+pub async fn check_device_login_once(
+    device_code: &str,
+    current_interval: u64,
+) -> Result<(DeviceLoginCheckResult, Option<String>), SyncError> {
+    let trimmed_code = device_code.trim();
+    if trimmed_code.is_empty() {
+        return Err(SyncError::InvalidInput(
+            "device_code no puede estar vacío.".to_string(),
+        ));
+    }
+
+    let safe_interval = current_interval.max(5);
+    let form_body = format!(
+        "client_id={}&device_code={}&grant_type={}",
+        form_url_encode(GITHUB_SYNC_CLIENT_ID),
+        form_url_encode(trimmed_code),
+        form_url_encode("urn:ietf:params:oauth:grant-type:device_code")
+    );
+
+    let client = build_http_client();
+    let resp = match client
+        .post(GITHUB_ACCESS_TOKEN_URL)
+        .header(ACCEPT, "application/json")
+        .header(USER_AGENT, USER_AGENT_VALUE)
+        .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(form_body)
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!(
+                "[sync] device login check transient network error: {e} (is_connect={}, is_timeout={}, is_request={})",
+                e.is_connect(),
+                e.is_timeout(),
+                e.is_request()
+            );
+            return Ok((
+                DeviceLoginCheckResult::Retry {
+                    message: e.to_string(),
+                },
+                None,
+            ));
+        }
+    };
+
+    let status = resp.status();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        eprintln!("[sync] device login check received HTTP 429; slowing down");
+        return Ok((
+            DeviceLoginCheckResult::SlowDown {
+                interval: safe_interval.saturating_add(5),
+            },
+            None,
+        ));
+    }
+    if status.is_server_error() {
+        eprintln!("[sync] device login check received server HTTP {}", status.as_u16());
+        return Ok((
+            DeviceLoginCheckResult::Retry {
+                message: format!("HTTP {}", status.as_u16()),
+            },
+            None,
+        ));
+    }
+
+    let body_text = match resp.text().await {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("[sync] device login check failed reading response body: {e}");
+            return Ok((
+                DeviceLoginCheckResult::Retry {
+                    message: e.to_string(),
+                },
+                None,
+            ));
+        }
+    };
+
+    let raw = serde_json::from_str::<DeviceTokenRawResponse>(&body_text).map_err(|e| {
+        let preview: String = body_text.chars().take(180).collect();
+        eprintln!(
+            "[sync] device login check invalid JSON (HTTP {}): {e} | body={preview}",
+            status.as_u16()
+        );
+        SyncError::ApiError(format!(
+            "No se pudo leer la respuesta de token OAuth (HTTP {}): {e}",
+            status.as_u16()
+        ))
+    })?;
+
+    match parse_device_token_response(raw, safe_interval) {
+        DeviceTokenStep::Authorized(token) => {
+            let mut last_err = None;
+            for attempt in 0..3 {
+                let user_client = if attempt == 0 {
+                    client.clone()
+                } else {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    build_http_client()
+                };
+                match fetch_github_user(&user_client, &token).await {
+                    Ok(profile) => {
+                        return Ok((
+                            DeviceLoginCheckResult::Authorized { account: profile },
+                            Some(token),
+                        ));
+                    }
+                    Err(SyncError::Network(msg)) => {
+                        eprintln!(
+                            "[sync] fetch_github_user transient error (attempt {}/3): {msg}",
+                            attempt + 1
+                        );
+                        last_err = Some(SyncError::Network(msg));
+                    }
+                    Err(err) => {
+                        eprintln!("[sync] fetch_github_user failed: {err}");
+                        return Err(err);
+                    }
+                }
+            }
+            Err(last_err
+                .unwrap_or_else(|| SyncError::Network("Error al obtener perfil de GitHub.".into())))
+        }
+        DeviceTokenStep::Pending(next) => {
+            Ok((DeviceLoginCheckResult::Pending { interval: next }, None))
+        }
+        DeviceTokenStep::SlowDown(next) => {
+            Ok((DeviceLoginCheckResult::SlowDown { interval: next }, None))
+        }
+        DeviceTokenStep::Expired => Ok((DeviceLoginCheckResult::Expired, None)),
+        DeviceTokenStep::Denied => Ok((DeviceLoginCheckResult::Denied, None)),
+        DeviceTokenStep::Error(msg) => {
+            eprintln!("[sync] device login OAuth error (HTTP {}): {msg}", status.as_u16());
+            Err(SyncError::ApiError(msg))
+        }
+    }
+}
+
 /// Polls GitHub's token endpoint until the user approves, denies, cancels, or the code expires.
 /// On success, fetches the authenticated user's profile and returns `(access_token, profile)`.
+/// Retries transient network errors using a fresh HTTP client.
 pub async fn poll_device_login(
-    client: &Client,
+    _client: &Client,
     device_code: &str,
     interval_secs: u64,
     cancel: &DevicePollCancellation,
@@ -432,13 +588,8 @@ pub async fn poll_device_login(
     }
 
     let mut current_interval = interval_secs.max(5);
+    let mut transient_failures: u32 = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(MAX_DEVICE_POLL_SECS);
-    let form_body = format!(
-        "client_id={}&device_code={}&grant_type={}",
-        form_url_encode(GITHUB_SYNC_CLIENT_ID),
-        form_url_encode(trimmed_code),
-        form_url_encode("urn:ietf:params:oauth:grant-type:device_code")
-    );
 
     loop {
         if cancel.is_cancelled() {
@@ -460,38 +611,31 @@ pub async fn poll_device_login(
             return Err(SyncError::Cancelled);
         }
 
-        let resp = client
-            .post(GITHUB_ACCESS_TOKEN_URL)
-            .header(ACCEPT, "application/json")
-            .header(USER_AGENT, USER_AGENT_VALUE)
-            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(form_body.clone())
-            .send()
-            .await
-            .map_err(|e| SyncError::Network(e.to_string()))?;
-
-        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
-            return Err(SyncError::RateLimited);
-        }
-
-        let raw = resp.json::<DeviceTokenRawResponse>().await.map_err(|e| {
-            SyncError::ApiError(format!("No se pudo leer la respuesta de token OAuth: {e}"))
-        })?;
-
-        match parse_device_token_response(raw, current_interval) {
-            DeviceTokenStep::Authorized(token) => {
-                let profile = fetch_github_user(client, &token).await?;
-                return Ok((token, profile));
+        match check_device_login_once(trimmed_code, current_interval).await? {
+            (DeviceLoginCheckResult::Authorized { account }, Some(token)) => {
+                return Ok((token, account));
             }
-            DeviceTokenStep::Pending(next) => {
-                current_interval = next;
+            (DeviceLoginCheckResult::Pending { interval }, _) => {
+                transient_failures = 0;
+                current_interval = interval;
             }
-            DeviceTokenStep::SlowDown(next) => {
-                current_interval = next;
+            (DeviceLoginCheckResult::SlowDown { interval }, _) => {
+                transient_failures = 0;
+                current_interval = interval;
             }
-            DeviceTokenStep::Expired => return Err(SyncError::ExpiredToken),
-            DeviceTokenStep::Denied => return Err(SyncError::AccessDenied),
-            DeviceTokenStep::Error(msg) => return Err(SyncError::ApiError(msg)),
+            (DeviceLoginCheckResult::Expired, _) => return Err(SyncError::ExpiredToken),
+            (DeviceLoginCheckResult::Denied, _) => return Err(SyncError::AccessDenied),
+            (DeviceLoginCheckResult::Retry { message }, _) => {
+                transient_failures += 1;
+                if transient_failures >= 5 {
+                    return Err(SyncError::Network(message));
+                }
+            }
+            (DeviceLoginCheckResult::Authorized { .. }, None) => {
+                return Err(SyncError::ApiError(
+                    "Token OAuth ausente tras autorización.".to_string(),
+                ));
+            }
         }
     }
 }

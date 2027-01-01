@@ -979,3 +979,20 @@ npm run tauri build
   - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK (`4.13s`).
   - Colores hex literales en `src/styles/mobile.css`: ✅ `0` coincidencias.
   - **Sin `git push`.**
+
+### Polling resiliente de GitHub Device Flow en Android (`v0.4.0`)
+
+- **Causa raíz:** al abrir el navegador externo para `github.com/login/device`, Android suspende/aborta sockets TCP en segundo plano y el polling continuo de un solo `reqwest::Client` fallaba inmediatamente con error de red transitorio.
+- **Backend Rust (`src-tauri/src/sync.rs`, `commands.rs`, `lib.rs`):**
+  - Nuevo DTO `DeviceLoginCheckResult` (`authorized`, `pending`, `slow_down`, `expired`, `denied`, `retry`) que separa estados reales de OAuth de fallos de red transitorios.
+  - Nueva función `check_device_login_once` y comando Tauri `sync_check_device_login(device_code, interval?)` registrado en `lib.rs`: crea un `Client` HTTP fresco en cada comprobación (nunca reutiliza sockets suspendidos), mantiene cabeceras explícitas `Accept: application/json` y `User-Agent: PortDock/<version>`, trata `429` como `slow_down`, `5xx`/errores de red como `retry`, reintenta `fetch_github_user` hasta 3 veces con cliente fresco tras autorización para no desperdiciar el token, y registra el motivo real con `eprintln!`.
+  - `poll_device_login` actualizado para reutilizar `check_device_login_once` y tolerar hasta 5 fallos transitorios seguidos.
+- **Frontend (`src/types/index.ts`, `src/api/tauri.ts`, `src/components/SettingsView.tsx`, `src/i18n/*`):**
+  - El polling ahora se controla desde el frontend llamando a `api.syncCheckDeviceLogin` cada `interval` segundos (sumando `+5s` en `slow_down`).
+  - Se pausa automáticamente cuando `document.visibilityState !== "visible"` y dispara una comprobación inmediata (con retardo de `400ms` para que Android restablezca la red) en `visibilitychange` (visible) y `window` `focus`.
+  - Tolera errores de red transitorios (`status === "retry"`) sin abortar el flujo en segundo plano, con límite de 5 fallos consecutivos solo en primer plano.
+  - Nuevo botón secundario **"Ya autoricé, comprobar ahora"** / **"I've authorized, check now"** (`sync.checkNowBtn` / `sync.checkingNowBtn`) dentro de la tarjeta de Device Flow.
+- **Verificación:**
+  - `cargo check --manifest-path src-tauri\Cargo.toml --all-targets` (MSVC VS 18 BuildTools): ✅ OK (`15.03s`, 0 warnings).
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK (`4.11s`).
+  - **Sin `git push`.**

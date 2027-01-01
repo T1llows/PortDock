@@ -284,6 +284,14 @@ export interface DeviceLoginStart {
   interval: number;
 }
 
+export type DeviceLoginCheckResult =
+  | { status: "authorized"; account: SyncAccountProfile }
+  | { status: "pending"; interval: number }
+  | { status: "slow_down"; interval: number }
+  | { status: "expired" }
+  | { status: "denied" }
+  | { status: "retry"; message: string };
+
 export interface SyncStatus {
   connected: boolean;
   account: SyncAccountProfile | null;

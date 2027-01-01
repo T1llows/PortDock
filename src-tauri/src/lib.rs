@@ -128,6 +128,7 @@ pub fn run() {
             commands::pick_directory,
             commands::pick_executable_file,
             commands::sync_start_device_login,
+            commands::sync_check_device_login,
             commands::sync_poll_device_login,
             commands::sync_disconnect,
             commands::sync_get_status,

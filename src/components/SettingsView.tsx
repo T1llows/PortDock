@@ -287,6 +287,7 @@ export function SettingsView({
   const [deviceLogin, setDeviceLogin] = useState<DeviceLoginStart | null>(null);
   const [startingDeviceLogin, setStartingDeviceLogin] = useState(false);
   const [pollingDeviceLogin, setPollingDeviceLogin] = useState(false);
+  const [checkingDeviceNow, setCheckingDeviceNow] = useState(false);
   const [syncFlowError, setSyncFlowError] = useState<string | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
   const [syncAutoBusy, setSyncAutoBusy] = useState(false);
@@ -295,6 +296,15 @@ export function SettingsView({
   const copiedTimerRef = useRef<number | undefined>(undefined);
   const pollCancelledRef = useRef(false);
   const pollAttemptRef = useRef(0);
+  const pollTimerRef = useRef<number | undefined>(undefined);
+  const pollResumeTimerRef = useRef<number | undefined>(undefined);
+  const pollInFlightRef = useRef(false);
+  const pollIntervalSecsRef = useRef(5);
+  const pollTransientFailuresRef = useRef(0);
+  const pollDeadlineRef = useRef(0);
+  const runDeviceCheckRef = useRef<((manual?: boolean) => Promise<void>) | null>(
+    null,
+  );
   const mountedRef = useRef(true);
 
   const [savedVisible, setSavedVisible] = useState(false);
@@ -338,6 +348,8 @@ export function SettingsView({
       window.clearTimeout(highlightTimerRef.current);
       window.clearTimeout(appearanceBadgeTimerRef.current);
       window.clearTimeout(copiedTimerRef.current);
+      window.clearTimeout(pollTimerRef.current);
+      window.clearTimeout(pollResumeTimerRef.current);
     };
   }, []);
 
@@ -1059,13 +1071,240 @@ export function SettingsView({
     }
   }
 
+  const clearPollTimers = useCallback(() => {
+    window.clearTimeout(pollTimerRef.current);
+    window.clearTimeout(pollResumeTimerRef.current);
+    pollTimerRef.current = undefined;
+    pollResumeTimerRef.current = undefined;
+  }, []);
+
+  const scheduleNextDevicePoll = useCallback(
+    (delaySecs: number) => {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = undefined;
+      if (
+        !mountedRef.current ||
+        pollCancelledRef.current ||
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+      pollTimerRef.current = window.setTimeout(() => {
+        pollTimerRef.current = undefined;
+        void runDeviceCheckRef.current?.(false);
+      }, Math.max(delaySecs, 5) * 1000);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!deviceLogin) {
+      clearPollTimers();
+      pollInFlightRef.current = false;
+      setCheckingDeviceNow(false);
+      return;
+    }
+
+    const activeCode = deviceLogin.device_code;
+    const attemptId = pollAttemptRef.current;
+    pollIntervalSecsRef.current = Math.max(deviceLogin.interval || 5, 5);
+    pollTransientFailuresRef.current = 0;
+    pollDeadlineRef.current =
+      Date.now() + Math.max(deviceLogin.expires_in || 900, 60) * 1000;
+
+    const runCheck = async (manual = false) => {
+      if (
+        !mountedRef.current ||
+        pollCancelledRef.current ||
+        pollAttemptRef.current !== attemptId
+      ) {
+        return;
+      }
+      if (!manual && document.visibilityState !== "visible") {
+        return;
+      }
+      if (pollInFlightRef.current) {
+        return;
+      }
+      if (Date.now() >= pollDeadlineRef.current) {
+        clearPollTimers();
+        setPollingDeviceLogin(false);
+        setDeviceLogin(null);
+        setSyncFlowError(t("error.syncExpired"));
+        return;
+      }
+
+      pollInFlightRef.current = true;
+      if (manual) {
+        setCheckingDeviceNow(true);
+        setSyncFlowError(null);
+      }
+
+      try {
+        const result = await api.syncCheckDeviceLogin(
+          activeCode,
+          pollIntervalSecsRef.current,
+        );
+
+        if (
+          !mountedRef.current ||
+          pollCancelledRef.current ||
+          pollAttemptRef.current !== attemptId
+        ) {
+          return;
+        }
+
+        if (result.status === "authorized") {
+          clearPollTimers();
+          const freshStatus = await api.syncGetStatus();
+          if (
+            !mountedRef.current ||
+            pollCancelledRef.current ||
+            pollAttemptRef.current !== attemptId
+          ) {
+            return;
+          }
+          onSyncStatusChange(freshStatus);
+          setDeviceLogin(null);
+          setPollingDeviceLogin(false);
+          setSyncFlowError(null);
+          onNotify(
+            "success",
+            t("sync.connectedToastTitle"),
+            t("sync.connectedToastBody", { login: result.account.login }),
+          );
+          return;
+        }
+
+        if (result.status === "expired") {
+          clearPollTimers();
+          setPollingDeviceLogin(false);
+          setDeviceLogin(null);
+          setSyncFlowError(t("error.syncExpired"));
+          return;
+        }
+
+        if (result.status === "denied") {
+          clearPollTimers();
+          setPollingDeviceLogin(false);
+          setDeviceLogin(null);
+          setSyncFlowError(t("error.syncDenied"));
+          return;
+        }
+
+        if (result.status === "pending") {
+          pollTransientFailuresRef.current = 0;
+          pollIntervalSecsRef.current = Math.max(result.interval, 5);
+          scheduleNextDevicePoll(pollIntervalSecsRef.current);
+          return;
+        }
+
+        if (result.status === "slow_down") {
+          pollTransientFailuresRef.current = 0;
+          pollIntervalSecsRef.current = Math.max(
+            result.interval,
+            pollIntervalSecsRef.current + 5,
+          );
+          scheduleNextDevicePoll(pollIntervalSecsRef.current);
+          return;
+        }
+
+        // Transient network hiccup ("retry"): ignore while backgrounded,
+        // otherwise count up to 5 consecutive foreground failures.
+        if (document.visibilityState === "visible") {
+          pollTransientFailuresRef.current += 1;
+          if (pollTransientFailuresRef.current >= 5) {
+            clearPollTimers();
+            setPollingDeviceLogin(false);
+            setDeviceLogin(null);
+            setSyncFlowError(
+              localizeBackendError(result.message, t, "sync.pollError"),
+            );
+            return;
+          }
+        }
+        scheduleNextDevicePoll(pollIntervalSecsRef.current);
+      } catch (err) {
+        if (
+          !mountedRef.current ||
+          pollCancelledRef.current ||
+          pollAttemptRef.current !== attemptId
+        ) {
+          return;
+        }
+        clearPollTimers();
+        setPollingDeviceLogin(false);
+        setDeviceLogin(null);
+        setSyncFlowError(localizeBackendError(err, t, "sync.pollError"));
+      } finally {
+        pollInFlightRef.current = false;
+        if (mountedRef.current && manual) {
+          setCheckingDeviceNow(false);
+        }
+      }
+    };
+
+    runDeviceCheckRef.current = runCheck;
+
+    const triggerResumeCheck = () => {
+      if (
+        !mountedRef.current ||
+        pollCancelledRef.current ||
+        pollAttemptRef.current !== attemptId ||
+        document.visibilityState !== "visible"
+      ) {
+        return;
+      }
+      window.clearTimeout(pollTimerRef.current);
+      window.clearTimeout(pollResumeTimerRef.current);
+      // Small delay so Android finishes restoring network sockets after switching back.
+      pollResumeTimerRef.current = window.setTimeout(() => {
+        pollResumeTimerRef.current = undefined;
+        void runCheck(false);
+      }, 400);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        triggerResumeCheck();
+      } else {
+        clearPollTimers();
+      }
+    };
+
+    const handleWindowFocus = () => {
+      if (document.visibilityState === "visible") {
+        triggerResumeCheck();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleWindowFocus);
+
+    scheduleNextDevicePoll(pollIntervalSecsRef.current);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleWindowFocus);
+      clearPollTimers();
+      runDeviceCheckRef.current = null;
+    };
+  }, [
+    deviceLogin,
+    clearPollTimers,
+    scheduleNextDevicePoll,
+    onSyncStatusChange,
+    onNotify,
+    t,
+  ]);
+
   async function handleStartGitHubSyncLogin() {
+    clearPollTimers();
     setSyncFlowError(null);
     setCodeCopied(false);
     setStartingDeviceLogin(true);
     pollCancelledRef.current = false;
     const attemptId = ++pollAttemptRef.current;
-    let isPolling = false;
 
     try {
       const start = await api.syncStartDeviceLogin();
@@ -1075,30 +1314,6 @@ export function SettingsView({
       setDeviceLogin(start);
       setStartingDeviceLogin(false);
       setPollingDeviceLogin(true);
-      isPolling = true;
-
-      const profile = await api.syncPollDeviceLogin(
-        start.device_code,
-        start.interval,
-      );
-      if (
-        !mountedRef.current ||
-        pollCancelledRef.current ||
-        pollAttemptRef.current !== attemptId
-      ) {
-        return;
-      }
-
-      const freshStatus = await api.syncGetStatus();
-      onSyncStatusChange(freshStatus);
-      setDeviceLogin(null);
-      setPollingDeviceLogin(false);
-      setSyncFlowError(null);
-      onNotify(
-        "success",
-        t("sync.connectedToastTitle"),
-        t("sync.connectedToastBody", { login: profile.login }),
-      );
     } catch (err) {
       if (
         !mountedRef.current ||
@@ -1107,23 +1322,20 @@ export function SettingsView({
       ) {
         return;
       }
-      const msg = localizeBackendError(
-        err,
-        t,
-        isPolling ? "sync.pollError" : "sync.startError",
-      );
       setStartingDeviceLogin(false);
       setPollingDeviceLogin(false);
-      setSyncFlowError(msg);
+      setSyncFlowError(localizeBackendError(err, t, "sync.startError"));
     }
   }
 
   async function handleCancelDeviceLogin() {
+    clearPollTimers();
     pollCancelledRef.current = true;
     pollAttemptRef.current += 1;
     setDeviceLogin(null);
     setStartingDeviceLogin(false);
     setPollingDeviceLogin(false);
+    setCheckingDeviceNow(false);
     setSyncFlowError(null);
     setCodeCopied(false);
     try {
@@ -1900,6 +2112,23 @@ export function SettingsView({
                             >
                               <ExternalLink size={15} aria-hidden="true" />
                               {t("sync.openDeviceBtn")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              disabled={checkingDeviceNow}
+                              onClick={() =>
+                                void runDeviceCheckRef.current?.(true)
+                              }
+                            >
+                              <RefreshCw
+                                size={14}
+                                className={checkingDeviceNow ? "spin" : ""}
+                                aria-hidden="true"
+                              />
+                              {checkingDeviceNow
+                                ? t("sync.checkingNowBtn")
+                                : t("sync.checkNowBtn")}
                             </button>
                             <button
                               type="button"

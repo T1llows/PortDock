@@ -1863,6 +1863,32 @@ pub async fn sync_start_device_login(
 }
 
 #[tauri::command]
+pub async fn sync_check_device_login(
+    state: State<'_, AppState>,
+    device_code: String,
+    interval: Option<u64>,
+) -> Result<sync::DeviceLoginCheckResult, String> {
+    let (check_result, maybe_token) =
+        sync::check_device_login_once(&device_code, interval.unwrap_or(5))
+            .await
+            .map_err(|e| e.to_string())?;
+
+    if let (sync::DeviceLoginCheckResult::Authorized { ref account }, Some(token)) =
+        (&check_result, maybe_token)
+    {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+        store.sync.access_token = Some(token);
+        store.sync.account = Some(account.clone());
+        state.storage.save(&store)?;
+    }
+
+    Ok(check_result)
+}
+
+#[tauri::command]
 pub async fn sync_poll_device_login(
     state: State<'_, AppState>,
     device_code: String,

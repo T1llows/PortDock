@@ -6,6 +6,7 @@ import type {
   CheckAllItem,
   CheckUpdateResponse,
   DefaultMinecraftDirs,
+  DeviceLoginCheckResult,
   DeviceLoginStart,
   DownloadProgressEvent,
   DownloadResult,
@@ -292,6 +293,16 @@ export const api = {
 
   syncStartDeviceLogin(): Promise<DeviceLoginStart> {
     return invoke<DeviceLoginStart>("sync_start_device_login");
+  },
+
+  syncCheckDeviceLogin(
+    deviceCode: string,
+    interval?: number,
+  ): Promise<DeviceLoginCheckResult> {
+    return invoke<DeviceLoginCheckResult>("sync_check_device_login", {
+      deviceCode,
+      interval: interval ?? null,
+    });
   },
 
   syncPollDeviceLogin(

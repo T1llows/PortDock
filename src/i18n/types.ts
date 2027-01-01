@@ -606,7 +606,10 @@ export interface TranslationSchema {
   "sync.copiedBtn": string;
   "sync.copyAria": string;
   "sync.openDeviceBtn": string;
+  "sync.checkNowBtn": string;
+  "sync.checkingNowBtn": string;
   "sync.waitingLabel": string;
+  "sync.pausedBackgroundLabel": string;
   "sync.cancelBtn": string;
   "sync.retryBtn": string;
   "sync.startError": string;
