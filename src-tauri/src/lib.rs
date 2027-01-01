@@ -6,6 +6,7 @@ pub mod downloader;
 pub mod providers;
 pub mod search;
 pub mod storage;
+pub mod sync;
 pub mod virustotal;
 
 use std::collections::HashMap;
@@ -64,6 +65,8 @@ pub fn run() {
                 settings_changed: Arc::new(tokio::sync::Notify::new()),
                 vt_cache: Mutex::new(vt_cache),
                 search_cache: Mutex::new(search::SearchCache::new()),
+                sync_lock: Arc::new(tokio::sync::Mutex::new(())),
+                active_device_poll: Mutex::new(None),
             });
 
             #[cfg(desktop)]
@@ -124,6 +127,12 @@ pub fn run() {
             commands::launch_repo_port,
             commands::pick_directory,
             commands::pick_executable_file,
+            commands::sync_start_device_login,
+            commands::sync_poll_device_login,
+            commands::sync_disconnect,
+            commands::sync_get_status,
+            commands::sync_set_auto_sync,
+            commands::sync_now,
         ])
         .build(tauri::generate_context!())
         .expect("error while building PortDock");

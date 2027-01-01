@@ -53,6 +53,8 @@ pub struct TrackedRepo {
     pub installed_file_name: Option<String>,
     #[serde(default)]
     pub project_type: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -459,12 +461,76 @@ pub fn effective_language(value: Option<&str>) -> &'static str {
     }
 }
 
+/// Sanitized GitHub account profile returned to the UI for cloud sync.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SyncAccountProfile {
+    pub login: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+}
+
+/// Optional cross-device cloud sync session persisted locally outside `AppSettings`.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncState {
+    #[serde(default)]
+    pub access_token: Option<String>,
+    #[serde(default)]
+    pub account: Option<SyncAccountProfile>,
+    #[serde(default)]
+    pub gist_id: Option<String>,
+    #[serde(default)]
+    pub auto_sync: bool,
+    #[serde(default)]
+    pub last_synced_at: Option<String>,
+}
+
+impl fmt::Debug for SyncState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SyncState")
+            .field(
+                "access_token",
+                &self.access_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("account", &self.account)
+            .field("gist_id", &self.gist_id)
+            .field("auto_sync", &self.auto_sync)
+            .field("last_synced_at", &self.last_synced_at)
+            .finish()
+    }
+}
+
+impl SyncState {
+    /// Returns `true` when a non-empty OAuth access token is stored locally.
+    pub fn is_connected(&self) -> bool {
+        self.access_token
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|t| !t.is_empty())
+    }
+
+    /// Clears sync credentials and metadata without touching tracked repositories.
+    pub fn clear(&mut self) {
+        self.access_token = None;
+        self.account = None;
+        self.gist_id = None;
+        self.auto_sync = false;
+        self.last_synced_at = None;
+    }
+}
+
 /// Persisted root document.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppStore {
     pub repositories: Vec<TrackedRepo>,
     pub settings: AppSettings,
+    #[serde(default)]
+    pub sync: SyncState,
+    #[serde(default)]
+    pub deleted_repos: HashMap<String, String>,
 }
 
 /// Determines whether a repository has a newer version than the installed one.
@@ -855,5 +921,56 @@ mod tests {
         assert!(!rendered.contains("custom_secret_value"));
         assert!(!rendered.contains("vt_secret_value"));
         assert!(rendered.contains("git.secret.example"));
+    }
+
+    #[test]
+    fn legacy_store_without_sync_fields_loads_defaults() {
+        let legacy = r#"{
+            "repositories": [
+                {
+                    "id": "repo-legacy-sync",
+                    "alias": "Example",
+                    "provider": "github",
+                    "owner": "owner",
+                    "repo": "example",
+                    "etag": null,
+                    "installedVersion": null,
+                    "latestVersion": null,
+                    "hasUpdate": false,
+                    "lastCheckedAt": null,
+                    "cachedReleases": []
+                }
+            ],
+            "settings": {}
+        }"#;
+        let parsed: AppStore = serde_json::from_str(legacy).expect("legacy store parse");
+        assert!(!parsed.sync.is_connected());
+        assert!(parsed.sync.access_token.is_none());
+        assert!(parsed.sync.account.is_none());
+        assert!(parsed.sync.gist_id.is_none());
+        assert!(!parsed.sync.auto_sync);
+        assert!(parsed.sync.last_synced_at.is_none());
+        assert!(parsed.deleted_repos.is_empty());
+        assert_eq!(parsed.repositories[0].updated_at, None);
+    }
+
+    #[test]
+    fn sync_state_debug_redacts_access_token() {
+        let sync = SyncState {
+            access_token: Some("gho_super_secret_token_value".to_string()),
+            account: Some(SyncAccountProfile {
+                login: "octocat".to_string(),
+                name: Some("Octo Cat".to_string()),
+                avatar_url: Some("https://avatars.githubusercontent.com/u/1".to_string()),
+            }),
+            gist_id: Some("gist123".to_string()),
+            auto_sync: true,
+            last_synced_at: Some("2027-01-01T00:00:00Z".to_string()),
+        };
+        let rendered = format!("{sync:?}");
+        assert!(!rendered.contains("gho_super_secret_token_value"));
+        assert!(rendered.contains("[REDACTED]"));
+        assert!(rendered.contains("octocat"));
+        assert!(rendered.contains("gist123"));
     }
 }

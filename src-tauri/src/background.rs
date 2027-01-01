@@ -192,11 +192,12 @@ pub async fn run_check_cycle(app: &AppHandle, manual: bool) {
         return;
     };
 
-    let (ids, notifications_enabled, lang) = {
+    let (should_auto_sync, ids, notifications_enabled, lang) = {
         let Ok(store) = state.store.lock() else {
             return;
         };
         (
+            store.sync.is_connected() && store.sync.auto_sync,
             store
                 .repositories
                 .iter()
@@ -206,6 +207,15 @@ pub async fn run_check_cycle(app: &AppHandle, manual: bool) {
             effective_language(store.settings.language.as_deref()),
         )
     };
+
+    let mut ids = ids;
+    if should_auto_sync {
+        if let Err(err) = crate::sync::sync_now_internal(app, &state).await {
+            eprintln!("[portdock] background sync failed: {err}");
+        } else if let Ok(store) = state.store.lock() {
+            ids = store.repositories.iter().map(|r| r.id.clone()).collect();
+        }
+    }
 
     let mut found: Vec<UpdateFoundPayload> = Vec::new();
     let mut cache_changed = false;

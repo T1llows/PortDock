@@ -13,6 +13,8 @@ use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::archive::sanitize_path_segment;
+#[cfg(desktop)]
+use crate::downloader::resolve_repo_install_dir;
 use crate::downloader::{
     dir_has_contents, download_and_install, finalize_install, is_no_extract_asset,
     resolve_base_install_dir, resolve_default_install_dir, resolve_default_minecraft_modpacks_dir,
@@ -20,8 +22,6 @@ use crate::downloader::{
     resolve_repo_install_dir_for_asset, DownloadOutcome, DownloadRequest, DownloadResult,
     InstallStrategy, PendingChecksumInstall,
 };
-#[cfg(desktop)]
-use crate::downloader::resolve_repo_install_dir;
 use crate::providers::{
     infer_project_type_from_coords, parse_repo_input, FetchReadmeResult, FetchReleasesResult,
     ProviderKind, ProviderRegistry, ReadmeInfo, ReleaseInfo,
@@ -29,8 +29,9 @@ use crate::providers::{
 use crate::search::{self, OnlineSearchResponse, SearchCache, SearchCacheKey, SearchTokens};
 use crate::storage::{
     clamp_check_interval, compute_has_update, effective_language, normalize_language, AppSettings,
-    AppStore, AppearanceSettings, Storage, TrackedRepo,
+    AppStore, AppearanceSettings, Storage, SyncAccountProfile, TrackedRepo,
 };
+use crate::sync;
 use crate::virustotal::{
     self, VirusTotalCache, VirusTotalError, VirusTotalScanResult, VirusTotalScanStatus,
 };
@@ -45,6 +46,10 @@ pub struct AppState {
     pub settings_changed: Arc<tokio::sync::Notify>,
     pub vt_cache: Mutex<VirusTotalCache>,
     pub search_cache: Mutex<SearchCache>,
+    /// Serializes concurrent cloud sync runs.
+    pub sync_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Cancellation handle for an in-flight OAuth device login poll.
+    pub active_device_poll: Mutex<Option<sync::DevicePollCancellation>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -231,6 +236,7 @@ pub fn add_repository(
         ));
     }
 
+    let now = Utc::now().to_rfc3339();
     let initial_project_type = infer_project_type_from_coords(&parsed.provider, &parsed.owner);
     let tracked = TrackedRepo {
         id: Uuid::new_v4().to_string(),
@@ -257,8 +263,11 @@ pub fn add_repository(
         include_prereleases: false,
         installed_file_name: None,
         project_type: initial_project_type,
+        updated_at: Some(now),
     };
 
+    let canonical_key = sync::canonical_key_for_repo(&tracked);
+    store.deleted_repos.remove(&canonical_key);
     store.repositories.push(tracked.clone());
     state.storage.save(&store)?;
 
@@ -307,37 +316,49 @@ pub fn update_repository(
         ));
     }
 
-    let target = store
-        .repositories
-        .iter_mut()
-        .find(|r| r.id == id)
-        .ok_or_else(|| "Repositorio no encontrado".to_string())?;
+    let (old_key, new_key, updated, now) = {
+        let now = Utc::now().to_rfc3339();
+        let target = store
+            .repositories
+            .iter_mut()
+            .find(|r| r.id == id)
+            .ok_or_else(|| "Repositorio no encontrado".to_string())?;
 
-    let coordinates_changed = target.provider != parsed.provider
-        || !target.base_url.eq_ignore_ascii_case(&parsed.base_url)
-        || !target.owner.eq_ignore_ascii_case(&parsed.owner)
-        || !target.repo.eq_ignore_ascii_case(&parsed.repo);
+        let old_key = sync::canonical_key_for_repo(target);
+        let coordinates_changed = target.provider != parsed.provider
+            || !target.base_url.eq_ignore_ascii_case(&parsed.base_url)
+            || !target.owner.eq_ignore_ascii_case(&parsed.owner)
+            || !target.repo.eq_ignore_ascii_case(&parsed.repo);
 
-    target.alias = display_alias;
-    target.provider = parsed.provider;
-    target.base_url = parsed.base_url;
-    target.owner = parsed.owner;
-    target.repo = parsed.repo;
+        target.alias = display_alias;
+        target.provider = parsed.provider;
+        target.base_url = parsed.base_url;
+        target.owner = parsed.owner;
+        target.repo = parsed.repo;
+        target.updated_at = Some(now.clone());
 
-    if coordinates_changed {
-        target.etag = None;
-        target.latest_version = None;
-        target.has_update = false;
-        target.last_checked_at = None;
-        target.cached_releases = Vec::new();
-        target.cached_readme = None;
-        target.readme_etag = None;
-        target.readme_missing = false;
-        target.readme_fetched_at = None;
-        target.project_type = infer_project_type_from_coords(&target.provider, &target.owner);
+        if coordinates_changed {
+            target.etag = None;
+            target.latest_version = None;
+            target.has_update = false;
+            target.last_checked_at = None;
+            target.cached_releases = Vec::new();
+            target.cached_readme = None;
+            target.readme_etag = None;
+            target.readme_missing = false;
+            target.readme_fetched_at = None;
+            target.project_type = infer_project_type_from_coords(&target.provider, &target.owner);
+        }
+
+        let new_key = sync::canonical_key_for_repo(target);
+        (old_key, new_key, target.clone(), now)
+    };
+
+    if old_key != new_key {
+        store.deleted_repos.insert(old_key, now);
+        store.deleted_repos.remove(&new_key);
     }
 
-    let updated = target.clone();
     state.storage.save(&store)?;
 
     Ok(updated)
@@ -350,12 +371,15 @@ pub fn remove_repository(state: State<'_, AppState>, id: String) -> Result<(), S
         .lock()
         .map_err(|_| "Estado interno bloqueado".to_string())?;
 
-    let before = store.repositories.len();
-    store.repositories.retain(|r| r.id != id);
-
-    if store.repositories.len() == before {
+    let Some(pos) = store.repositories.iter().position(|r| r.id == id) else {
         return Err("Repositorio no encontrado".to_string());
-    }
+    };
+
+    let removed = store.repositories.remove(pos);
+    let canonical_key = sync::canonical_key_for_repo(&removed);
+    store
+        .deleted_repos
+        .insert(canonical_key, Utc::now().to_rfc3339());
 
     state.storage.save(&store)
 }
@@ -396,8 +420,22 @@ pub fn reorder_repositories(
         .lock()
         .map_err(|_| "Estado interno bloqueado".to_string())?;
 
+    let old_indices: HashMap<String, usize> = store
+        .repositories
+        .iter()
+        .enumerate()
+        .map(|(idx, r)| (r.id.clone(), idx))
+        .collect();
+
     let current = std::mem::take(&mut store.repositories);
-    store.repositories = reorder_repo_list(current, &ordered_ids);
+    let mut reordered = reorder_repo_list(current, &ordered_ids);
+    let now = Utc::now().to_rfc3339();
+    for (new_idx, repo) in reordered.iter_mut().enumerate() {
+        if old_indices.get(&repo.id).copied() != Some(new_idx) {
+            repo.updated_at = Some(now.clone());
+        }
+    }
+    store.repositories = reordered;
     state.storage.save(&store)?;
 
     Ok(store.repositories.clone())
@@ -558,6 +596,7 @@ pub fn set_installed_version(
         target.installed_version.as_deref(),
         target.latest_version.as_deref(),
     );
+    target.updated_at = Some(Utc::now().to_rfc3339());
 
     let updated = target.clone();
     state.storage.save(&store)?;
@@ -598,6 +637,7 @@ pub fn set_repo_mod_filters(
         target.installed_version.as_deref(),
         target.latest_version.as_deref(),
     );
+    target.updated_at = Some(Utc::now().to_rfc3339());
 
     let updated = target.clone();
     state.storage.save(&store)?;
@@ -1796,6 +1836,131 @@ pub async fn pick_executable_file(_initial_dir: Option<String>) -> Result<Option
     }
 }
 
+fn build_sync_status(sync_state: &crate::storage::SyncState) -> sync::SyncStatus {
+    sync::SyncStatus {
+        connected: sync_state.is_connected(),
+        account: sync_state.account.clone(),
+        auto_sync: sync_state.auto_sync,
+        last_synced_at: sync_state.last_synced_at.clone(),
+        gist_id: sync_state.gist_id.clone(),
+    }
+}
+
+#[tauri::command]
+pub async fn sync_start_device_login(
+    state: State<'_, AppState>,
+) -> Result<sync::DeviceLoginStart, String> {
+    if let Ok(mut guard) = state.active_device_poll.lock() {
+        if let Some(previous) = guard.take() {
+            previous.cancel();
+        }
+    }
+
+    let client = sync::build_http_client();
+    sync::start_device_login(&client)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn sync_poll_device_login(
+    state: State<'_, AppState>,
+    device_code: String,
+    interval: Option<u64>,
+) -> Result<SyncAccountProfile, String> {
+    let cancel = sync::DevicePollCancellation::new();
+    {
+        let mut guard = state
+            .active_device_poll
+            .lock()
+            .map_err(|_| "Estado interno bloqueado".to_string())?;
+        if let Some(previous) = guard.replace(cancel.clone()) {
+            previous.cancel();
+        }
+    }
+
+    let client = sync::build_http_client();
+    let result =
+        sync::poll_device_login(&client, &device_code, interval.unwrap_or(5), &cancel).await;
+
+    if let Ok(mut guard) = state.active_device_poll.lock() {
+        // Clear only if this call is still the active poll.
+        if guard.as_ref().is_some_and(|c| c.same_handle(&cancel)) {
+            *guard = None;
+        }
+    }
+
+    let (token, profile) = result.map_err(|e| e.to_string())?;
+
+    if cancel.is_cancelled() {
+        return Err(sync::SyncError::Cancelled.to_string());
+    }
+
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    store.sync.access_token = Some(token);
+    store.sync.account = Some(profile.clone());
+    state.storage.save(&store)?;
+
+    Ok(profile)
+}
+
+#[tauri::command]
+pub fn sync_disconnect(state: State<'_, AppState>) -> Result<sync::SyncStatus, String> {
+    if let Ok(mut guard) = state.active_device_poll.lock() {
+        if let Some(active) = guard.take() {
+            active.cancel();
+        }
+    }
+
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    store.sync.clear();
+    let status = build_sync_status(&store.sync);
+    state.storage.save(&store)?;
+
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn sync_get_status(state: State<'_, AppState>) -> Result<sync::SyncStatus, String> {
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    Ok(build_sync_status(&store.sync))
+}
+
+#[tauri::command]
+pub fn sync_set_auto_sync(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<sync::SyncStatus, String> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "Estado interno bloqueado".to_string())?;
+    store.sync.auto_sync = enabled;
+    let status = build_sync_status(&store.sync);
+    state.storage.save(&store)?;
+
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn sync_now(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<sync::SyncNowResult, String> {
+    sync::sync_now_internal(&app, &state)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1906,6 +2071,7 @@ mod tests {
             include_prereleases: false,
             installed_file_name: None,
             project_type: None,
+            updated_at: None,
         }
     }
 

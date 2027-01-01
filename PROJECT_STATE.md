@@ -69,6 +69,7 @@ PortDock/
         ├── background.rs
         ├── commands.rs
         ├── storage.rs
+        ├── sync.rs              # sincronización opcional GitHub Device Flow + Gist privado
         ├── checksum.rs          # resolución y comparación SHA-256 en descargas
         ├── search.rs            # búsqueda online paralela multi-proveedor + caché TTL en memoria
         ├── virustotal.rs        # análisis opcional VirusTotal API v3 + caché 24h
@@ -193,6 +194,12 @@ pub trait ReleaseProvider: Send + Sync {
 | `launch_repo_port` | `id: String` | `()` | Ejecuta el port recordado con `current_dir` en su carpeta padre. |
 | `pick_directory` | `initialDir?: String` | `Option<String>` | Abre diálogo nativo para seleccionar carpeta (`rfd`). |
 | `pick_executable_file` | `initialDir?: String` | `Option<String>` | Abre diálogo nativo para seleccionar ejecutable (`rfd`). |
+| `sync_start_device_login` | — | `DeviceLoginStart` | Inicia GitHub OAuth Device Flow (`scope=gist read:user`) y devuelve `device_code`, `user_code`, `verification_uri`, `expires_in` e `interval`. |
+| `sync_poll_device_login` | `deviceCode: String`, `interval?: number` | `SyncAccountProfile` | Consulta el token OAuth (manejando `authorization_pending`, `slow_down`, `expired_token`, `access_denied`), obtiene `/user`, guarda sesión local y devuelve perfil sanitizado. |
+| `sync_disconnect` | — | `SyncStatus` | Limpia token, perfil, `gist_id`, `auto_sync` y `last_synced_at` sin borrar repositorios locales. |
+| `sync_get_status` | — | `SyncStatus` | Devuelve estado conectado, perfil (`login`, `name`, `avatar_url`), `auto_sync`, `last_synced_at` y `gist_id` (sin exponer token). |
+| `sync_set_auto_sync` | `enabled: bool` | `SyncStatus` | Activa/desactiva la sincronización automática en segundo plano. |
+| `sync_now` | — | `SyncNowResult` | Busca o crea el Gist privado `portdock_sync.json`, realiza merge bidireccional por clave canónica/timestamps y sube el payload portable. |
 
 ## 6. Persistencia local (`src-tauri/src/storage.rs`)
 
@@ -899,3 +906,28 @@ npm run tauri build
 - **Botones táctiles en Tokens y Hosts personalizados (`src/styles/mobile.css`):** corregido el override `height: auto; min-height: 0;` en `.token-input-row > *` y `.custom-host-add-row > *` que colapsaba los botones a ~20px apilados. Ahora todos los botones (`👁`, `Guardar`, `Limpiar`, `+ Agregar` y acciones de host guardado) tienen `min-height: 42px; height: 42px; padding: 0 14px;` en fila horizontal (`gap: 8px; align-items: center;`), con `👁` en `44×42px` (`flex: 0 0 44px`) y los botones de texto compartiendo el espacio (`flex: 1 1 0`) debajo de los inputs de ancho completo (`100%`, `42px`). En VirusTotal la clave y `👁` se mantienen en una sola fila con `Guardar` / `Limpiar` (`flex: 1 1 0`, `42px`) debajo. Sin cambios en escritorio (`>= 768px`).
 - **Top App Bar móvil consistente (`src/components/MobileTopBar.tsx`, `src/App.tsx`, `src/styles/mobile.css`):** en las vistas principales (`Inicio`, `Repositorios`, `Explorar`, `Ajustes`) se muestra siempre a la izquierda el logo `P` + `PortDock` con `padding-inline: 16px`, seguido de `/` y la sección activa cuando no se está en Inicio (`[P] PortDock / Repositorios`, `[P] PortDock / Explorar`, `[P] PortDock / Ajustes`, y `[P] PortDock` en Inicio). En `RepoDetail` se mantiene el botón `←` con `padding-inline: 12px` y el nombre del repositorio con ellipsis. Actualizado también el padding en modo horizontal (`landscape`).
 - **Verificación:** `npx.cmd tsc --noEmit && npm.cmd run build` ✅ OK (`6.29s`), `0` colores hex literales en `src/styles/mobile.css`, `src/styles/app.css` y `src/styles/animations.css` intactos, `npm.cmd run build:apk` ✅ OK (`dist-android\PortDock_0.4.0_arm64.apk`, **17.54 MB**, firma verificada con `apksigner`). **Sin `git push`.**
+
+## 30. Backend de sincronización opcional entre dispositivos (Windows ↔ Android)
+
+- **Alcance:** solo backend Rust, modelo de estado y comandos Tauri (`src/` sin modificar para UI todavía). PortDock sigue siendo 100% utilizable sin cuenta.
+- **Modelo de estado (`src-tauri/src/storage.rs`):**
+  - Añadido `updated_at: Option<String>` (`updatedAt`) en `TrackedRepo` con `#[serde(default)]`.
+  - Nuevos structs `SyncAccountProfile` (`login`, `name`, `avatar_url`) y `SyncState` (`access_token`, `account`, `gist_id`, `auto_sync`, `last_synced_at`) con `fmt::Debug` redactando `access_token` como `"[REDACTED]"`.
+  - Extendido `AppStore` con `sync: SyncState` y `deleted_repos: HashMap<String, String>` (tombstones `canonicalKey -> deletedAt`) fuera de `AppSettings` para que `get_settings`/`save_settings` nunca expongan ni sobrescriban el token OAuth.
+- **Módulo multiplataforma (`src-tauri/src/sync.rs`):**
+  - Sin dependencias exclusivas de escritorio (usa `reqwest` con `rustls-tls`, `serde`, `chrono`, `tokio`, `uuid`, `thiserror`).
+  - **GitHub OAuth Device Flow:** `GITHUB_SYNC_CLIENT_ID = "Ov23lidoF0gbHHIMelqt"` (sin client secret), `start_device_login` (`scope=gist read:user`), `poll_device_login` (manejo de `authorization_pending`, `slow_down`, `expired_token`, `access_denied`, cancelación inmediata vía `DevicePollCancellation`) y lectura de perfil `GET /user`.
+  - **Gist privado y frontera de privacidad estricta:** `public: false`, descripción `"PortDock Cloud Sync (do not delete)"`, archivo `"portdock_sync.json"`. Solo sincroniza `schemaVersion`, `updatedAt`, `repositories` (`canonicalKey`, `provider`, `url`, `customHost`, `alias`, `order`, `preferredLoader`, `preferredGameVersion`, `includePrereleases`, `projectType`, `updatedAt`) y `deletedRepos`. Excluye estrictamente `downloadDir`, `baseInstallDir`, `customInstallDir`, `minecraftModsDir`, `minecraftModpacksDir`, `installPath`, `installedVersion`, `installedFileName`, `executablePath`, `providerTokens`, `customHostTokens`, `virusTotalApiKey`, `vtCache`, cachés y tokens.
+  - **Claves canónicas y merge bidireccional (`merge_sync_state`):** `<provider>:<normalized_repo>` (o `<provider>@<custom_host>:<normalized_repo>` para instancias self-hosted; en Modrinth normaliza `mod/slug` y `project/slug` al mismo `modrinth:slug`). Conserva todos los campos locales por dispositivo en repos existentes, aplica adiciones, cambios de alias/filtros/orden y eliminaciones con tombstones según timestamps (`updatedAt`/`deletedAt`), y recalcula `latestVersion`/`hasUpdate` si cambian los filtros de mods con caché local.
+- **Comandos Tauri, tracking y segundo plano (`src-tauri/src/commands.rs`, `background.rs`, `lib.rs`):**
+  - Registrados `sync_start_device_login`, `sync_poll_device_login`, `sync_disconnect`, `sync_get_status`, `sync_set_auto_sync` y `sync_now`.
+  - `AppState` añade `sync_lock` (serializa sincronizaciones concurrentes) y `active_device_poll` (cancelación segura usando `same_handle`).
+  - `add_repository`, `update_repository`, `remove_repository`, `reorder_repositories` y `set_repo_mod_filters` mantienen `updated_at` y tombstones `deleted_repos`.
+  - `background::run_check_cycle` ejecuta `sync_now_internal` solo si está conectado y `auto_sync` está activo (no-op en caso contrario).
+- **Verificación:**
+  - `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`: ✅ OK
+  - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (Windows MSVC VS 18 BuildTools): ✅ OK (0 warnings)
+  - `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --lib` (NDK 30 API 24): ✅ OK (0 warnings)
+  - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **98 passed, 0 failed** (incluye 7 nuevos tests en `sync::tests` y 2 en `storage::tests`, verificando round-trip de URLs, frontera de privacidad con canarios, respuestas Device Flow, merge bidireccional, tombstones y resurrección).
+  - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 0 warnings en `sync.rs`, `storage.rs`, `background.rs`, `lib.rs` y líneas nuevas de `commands.rs` (1 aviso preexistente `clippy::manual_flatten` en `src/commands.rs:404`, no modificado).
+  - **Sin modificar `src/` y sin `git push`.**
