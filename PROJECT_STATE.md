@@ -931,3 +931,26 @@ npm run tauri build
   - `cargo test --manifest-path src-tauri/Cargo.toml`: ✅ **98 passed, 0 failed** (incluye 7 nuevos tests en `sync::tests` y 2 en `storage::tests`, verificando round-trip de URLs, frontera de privacidad con canarios, respuestas Device Flow, merge bidireccional, tombstones y resurrección).
   - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 0 warnings en `sync.rs`, `storage.rs`, `background.rs`, `lib.rs` y líneas nuevas de `commands.rs` (1 aviso preexistente `clippy::manual_flatten` en `src/commands.rs:404`, no modificado).
   - **Sin modificar `src/` y sin `git push`.**
+
+## 31. Interfaz frontend, i18n ES/EN, auto-sync y privacidad para GitHub Cloud Sync
+
+- **Tipos, API y errores (`src/types/index.ts`, `src/api/tauri.ts`, `src/i18n/errors.ts`):**
+  - Añadidos `SyncAccountProfile`, `DeviceLoginStart`, `SyncStatus` y `SyncNowResult` (alineados con los DTOs Rust de `sync.rs`).
+  - Añadidos `api.syncStartDeviceLogin`, `api.syncPollDeviceLogin`, `api.syncDisconnect`, `api.syncGetStatus`, `api.syncSetAutoSync` y `api.syncNow`.
+  - Mapeo de errores de sincronización (`expired_token`, `access_denied`, cancelación, no conectado, 401/sesión revocada y esquema no soportado) en `localizeBackendError`.
+- **Ajustes → Cuenta y sincronización (`src/components/SettingsView.tsx`):**
+  - Nueva categoría `"account"` (`Cloud` de `lucide-react`) indexada en el buscador interno con palabras clave ES/EN.
+  - Badge discreto **"Opcional"** / **"Optional"** y nota clara de privacidad explicando que PortDock funciona 100% local/offline sin cuenta y que solo se guarda la lista portable de repositorios en un Gist privado de la cuenta de GitHub del usuario (nunca carpetas locales ni claves API).
+  - **Estado desconectado:** botón `"Conectar cuenta de GitHub"` / `"Connect GitHub account"`, tarjeta inline de Device Flow con código `user_code` en monospace grande (`22px`, `letter-spacing: 0.14em`), botón de copia de un clic (con fallback para WebView), botón `"Abrir github.com/login/device"` vía `api.openExternalUrl` (Windows y Android), spinner `Loader2` durante polling, botón **Cancelar** (llama `sync_disconnect` sin mostrar error falso) y alerta clara con **Reintentar** ante expiración o denegación.
+  - **Estado conectado:** tarjeta compacta con avatar de GitHub (fallback `User` si falla carga), `@username` (+ nombre si difiere), última sincronización formateada (`formatDate` o `"Nunca"`/`"Never"`), botón **"Sincronizar ahora"** / **"Sync now"** (estado de carga + toasts), interruptor **"Sincronizar automáticamente al abrir y al editar repos"** / **"Auto-sync on startup and repo changes"** y botón **"Desconectar cuenta"** / **"Disconnect"**.
+- **Auto-sync no bloqueante (`src/App.tsx`):**
+  - `bootstrap()` carga `api.syncGetStatus().catch(() => null)`; si está conectado y `auto_sync` está activo, dispara `runSyncNow({ silent: true })` sin bloquear el arranque ni mostrar modales/toasts intrusivos si no hay conexión.
+  - `scheduleAutoSync()` (debounce de `2.5 s`) se ejecuta tras agregar (`handleAddRepo`, `handleAddFromExplore`), editar (`handleEditRepo`), eliminar (`handleRemoveRepo`) y reordenar (`handleReorderRepos`) repositorios, protegiendo contra llamadas solapadas (`syncInFlightRef`).
+- **Estilos, i18n ES/EN y política de privacidad (`src/styles/app.css`, `src/styles/mobile.css`, `src/i18n/*`, `PRIVACY.md`):**
+  - Claves completas ES/EN en `src/i18n/types.ts`, `es.ts` y `en.ts` respetando `TranslationSchema`, **0 emojis** (solo iconos `lucide-react`).
+  - Solo tokens `var(--token)` de `src/styles/theme.css` (`0` hex literales). Controles táctiles `>= 42px` y layout responsivo en Android (vertical y horizontal).
+  - [`PRIVACY.md`](PRIVACY.md) actualizado a `v0.4.0` (Windows & Android) documentando el carácter opt-in de GitHub Cloud Sync, el Gist privado `portdock_sync.json`, los campos excluidos y cómo desconectar/revocar.
+- **Verificación:**
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): ✅ OK.
+  - Colores hex literales en `src/styles/app.css` y `src/styles/mobile.css`: ✅ `0` coincidencias.
+  - **Sin `git push`.**

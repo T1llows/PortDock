@@ -38,6 +38,7 @@ import type {
   DownloadProgressEvent,
   InstallStrategy,
   OnlineSearchResult,
+  SyncStatus,
   TrackedRepo,
 } from "./types";
 
@@ -162,9 +163,18 @@ export function App() {
     languageOnboardingCompleted: false,
   });
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const syncStatusRef = useRef<SyncStatus | null>(null);
+  const syncInFlightRef = useRef(false);
+  const autoSyncTimerRef = useRef<number | undefined>(undefined);
   const { toasts, push: pushToast, dismiss: dismissToast } = useToasts();
   const appearanceSaveTimer = useRef<number | undefined>(undefined);
   const downloadClearTimers = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    syncStatusRef.current = syncStatus;
+  }, [syncStatus]);
 
   // Pause every CSS animation while the window is hidden in the tray.
   useAppPause();
@@ -204,17 +214,92 @@ export function App() {
   const [execModal, setExecModal] = useState<ExecModalState | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
+  const runSyncNow = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (syncInFlightRef.current) return;
+      const current = syncStatusRef.current;
+      if (!current?.connected) return;
+
+      syncInFlightRef.current = true;
+      setIsSyncing(true);
+      try {
+        const result = await api.syncNow();
+        setSyncStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                gist_id: result.gist_id,
+                last_synced_at: result.last_synced_at,
+              }
+            : prev,
+        );
+        const changed =
+          result.added_local + result.updated_local + result.removed_local;
+        if (changed > 0) {
+          const freshRepos = await api.listRepositories();
+          setRepositories(freshRepos);
+        }
+        if (!opts?.silent) {
+          pushToast({
+            kind: "success",
+            title: t("sync.syncDoneToastTitle"),
+            message:
+              changed === 0
+                ? t("sync.syncDoneUpToDate", {
+                    count: result.total_repositories,
+                  })
+                : t("sync.syncDoneSummary", {
+                    added: result.added_local,
+                    updated: result.updated_local,
+                    removed: result.removed_local,
+                  }),
+          });
+        }
+      } catch (err) {
+        if (opts?.silent) {
+          console.warn("[portdock] auto-sync failed silently:", err);
+        } else {
+          pushToast({
+            kind: "error",
+            title: t("sync.syncErrorToastTitle"),
+            message: localizeBackendError(err, t, "sync.syncErrorToastTitle"),
+          });
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        setIsSyncing(false);
+      }
+    },
+    [pushToast, t],
+  );
+
+  const scheduleAutoSync = useCallback(() => {
+    const current = syncStatusRef.current;
+    if (!current?.connected || !current.auto_sync) return;
+    window.clearTimeout(autoSyncTimerRef.current);
+    autoSyncTimerRef.current = window.setTimeout(() => {
+      void runSyncNow({ silent: true });
+    }, 2500);
+  }, [runSyncNow]);
+
   useEffect(() => {
     async function bootstrap() {
       try {
-        const [repos, loadedSettings, dirPath, defInstallDir, defMcDirs] =
-          await Promise.all([
-            api.listRepositories(),
-            api.getSettings(),
-            api.getDataDirPath(),
-            api.getDefaultInstallDir(),
-            api.getDefaultMinecraftDirs(),
-          ]);
+        const [
+          repos,
+          loadedSettings,
+          dirPath,
+          defInstallDir,
+          defMcDirs,
+          initialSyncStatus,
+        ] = await Promise.all([
+          api.listRepositories(),
+          api.getSettings(),
+          api.getDataDirPath(),
+          api.getDefaultInstallDir(),
+          api.getDefaultMinecraftDirs(),
+          api.syncGetStatus().catch(() => null),
+        ]);
         const loadedLang = normalizeLanguage(loadedSettings.language);
         if (loadedLang) {
           setLanguage(loadedLang);
@@ -237,10 +322,17 @@ export function App() {
         setDataDirPath(dirPath);
         setDefaultInstallDir(defInstallDir);
         setDefaultMinecraftDirs(defMcDirs);
+        if (initialSyncStatus) {
+          syncStatusRef.current = initialSyncStatus;
+          setSyncStatus(initialSyncStatus);
+        }
         if (loadedSettings.showHomeOnStart === false && repos.length > 0) {
           const validIds = new Set(repos.map((r) => r.id));
           const recent = loadRecentRepoIds().find((id) => validIds.has(id));
           setSelectedId(recent ?? repos[0].id);
+        }
+        if (initialSyncStatus?.connected && initialSyncStatus.auto_sync) {
+          void runSyncNow({ silent: true });
         }
       } catch (err) {
         setGlobalError(localizeBackendError(err, t, "app.initError"));
@@ -313,6 +405,7 @@ export function App() {
     const timers = downloadClearTimers.current;
     return () => {
       window.clearTimeout(appearanceSaveTimer.current);
+      window.clearTimeout(autoSyncTimerRef.current);
       timers.forEach((timer) => window.clearTimeout(timer));
     };
   }, []);
@@ -420,6 +513,7 @@ export function App() {
     setRepositories((prev) => [...prev, created]);
     openRepo(created.id);
     setGlobalError(null);
+    scheduleAutoSync();
 
     await handleCheckUpdates(created.id);
   }
@@ -452,6 +546,7 @@ export function App() {
       );
       setRepositories((prev) => [...prev, created]);
       setGlobalError(null);
+      scheduleAutoSync();
       pushToast({
         kind: "success",
         title: t("explore.addedToastTitle"),
@@ -513,6 +608,7 @@ export function App() {
       prev.map((r) => (r.id === updated.id ? updated : r)),
     );
     setGlobalError(null);
+    scheduleAutoSync();
 
     if (coordinatesChanged) {
       await handleCheckUpdates(updated.id);
@@ -531,6 +627,7 @@ export function App() {
       if (selectedId === id) {
         setSelectedId(null);
       }
+      scheduleAutoSync();
     } catch (err) {
       setGlobalError(localizeBackendError(err, t, "app.removeRepoError"));
     }
@@ -558,6 +655,7 @@ export function App() {
     setRepositories(nextRepos);
     try {
       await api.reorderRepositories(orderedIds);
+      scheduleAutoSync();
     } catch (err) {
       setRepositories(previousRepos);
       pushToast({
@@ -1213,6 +1311,8 @@ export function App() {
             dataDirPath={dataDirPath}
             defaultInstallDir={defaultInstallDir}
             defaultMinecraftDirs={defaultMinecraftDirs}
+            syncStatus={syncStatus}
+            isSyncing={isSyncing}
             initialCategory={settingsInitialCategory}
             isMobile={isMobile}
             onClose={() => {
@@ -1224,6 +1324,14 @@ export function App() {
             onLanguageChange={(lang) => void handleLanguageChange(lang)}
             onRepoUpdated={handleRepoUpdated}
             onAppearanceChange={handleAppearanceChange}
+            onSyncStatusChange={(next) => {
+              syncStatusRef.current = next;
+              setSyncStatus(next);
+              if (!next.connected || !next.auto_sync) {
+                window.clearTimeout(autoSyncTimerRef.current);
+              }
+            }}
+            onSyncNow={() => runSyncNow({ silent: false })}
             onNotify={(kind, title, message) =>
               pushToast({ kind, title, message })
             }

@@ -12,6 +12,8 @@ import {
   ArrowRight,
   Bell,
   Check,
+  Cloud,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -21,8 +23,12 @@ import {
   Home,
   Info,
   KeyRound,
+  Loader2,
+  LogIn,
+  LogOut,
   Palette,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -31,6 +37,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  User,
   X,
 } from "lucide-react";
 import packageJson from "../../package.json";
@@ -42,12 +49,15 @@ import type {
   AppearanceSettings,
   AppSettings,
   DefaultMinecraftDirs,
+  DeviceLoginStart,
+  SyncStatus,
   TrackedRepo,
 } from "../types";
 import { AppearancePanel } from "./AppearancePanel";
 
 export type SettingsCategory =
   | "general"
+  | "account"
   | "appearance"
   | "background"
   | "security"
@@ -59,6 +69,8 @@ interface SettingsViewProps {
   dataDirPath: string;
   defaultInstallDir: string;
   defaultMinecraftDirs: DefaultMinecraftDirs;
+  syncStatus: SyncStatus | null;
+  isSyncing: boolean;
   initialCategory?: SettingsCategory;
   isMobile?: boolean;
   onClose: () => void;
@@ -67,6 +79,8 @@ interface SettingsViewProps {
   onLanguageChange: (language: Language) => void;
   onRepoUpdated: (repo: TrackedRepo) => void;
   onAppearanceChange: (appearance: AppearanceSettings) => void;
+  onSyncStatusChange: (status: SyncStatus) => void;
+  onSyncNow: () => Promise<void>;
   onNotify: (kind: "success" | "error", title: string, message?: string) => void;
 }
 
@@ -143,6 +157,7 @@ const CATEGORIES: Array<{
   icon: typeof SlidersHorizontal;
 }> = [
   { id: "general", labelKey: "settings.cat.general", icon: SlidersHorizontal },
+  { id: "account", labelKey: "settings.cat.account", icon: Cloud },
   { id: "appearance", labelKey: "settings.cat.appearance", icon: Palette },
   { id: "background", labelKey: "settings.cat.background", icon: Bell },
   { id: "security", labelKey: "settings.cat.security", icon: Shield },
@@ -200,6 +215,8 @@ export function SettingsView({
   dataDirPath,
   defaultInstallDir,
   defaultMinecraftDirs,
+  syncStatus,
+  isSyncing,
   initialCategory = "general",
   isMobile = false,
   onClose,
@@ -208,9 +225,11 @@ export function SettingsView({
   onLanguageChange,
   onRepoUpdated,
   onAppearanceChange,
+  onSyncStatusChange,
+  onSyncNow,
   onNotify,
 }: SettingsViewProps) {
-  const { language, t } = useI18n();
+  const { language, t, formatDate } = useI18n();
   const [activeCategory, setActiveCategory] =
     useState<SettingsCategory>(initialCategory);
   const [searchQuery, setSearchQuery] = useState("");
@@ -265,6 +284,19 @@ export function SettingsView({
   const [autostartBusy, setAutostartBusy] = useState(false);
   const [appVersion, setAppVersion] = useState(packageJson.version);
 
+  const [deviceLogin, setDeviceLogin] = useState<DeviceLoginStart | null>(null);
+  const [startingDeviceLogin, setStartingDeviceLogin] = useState(false);
+  const [pollingDeviceLogin, setPollingDeviceLogin] = useState(false);
+  const [syncFlowError, setSyncFlowError] = useState<string | null>(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const [syncAutoBusy, setSyncAutoBusy] = useState(false);
+  const [disconnectBusy, setDisconnectBusy] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
+  const pollCancelledRef = useRef(false);
+  const pollAttemptRef = useRef(0);
+  const mountedRef = useRef(true);
+
   const [savedVisible, setSavedVisible] = useState(false);
   const savedTimerRef = useRef<number | undefined>(undefined);
   const highlightTimerRef = useRef<number | undefined>(undefined);
@@ -299,12 +331,19 @@ export function SettingsView({
   }, [isMobile, activeCategory]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       window.clearTimeout(savedTimerRef.current);
       window.clearTimeout(highlightTimerRef.current);
       window.clearTimeout(appearanceBadgeTimerRef.current);
+      window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [syncStatus?.account?.avatar_url]);
 
   // Only resync the form drafts when these specific fields change, so live
   // appearance updates never discard unsaved edits.
@@ -480,6 +519,14 @@ export function SettingsView({
         title: t("settings.onboardingTitle"),
         description: t("settings.onboardingDesc"),
         keywords: t("settings.kw.onboarding"),
+      },
+      {
+        id: "account-sync",
+        category: "account",
+        targetId: "setting-account-sync",
+        title: t("sync.title"),
+        description: t("sync.desc"),
+        keywords: t("settings.kw.account"),
       },
       {
         id: "appearance",
@@ -1012,6 +1059,150 @@ export function SettingsView({
     }
   }
 
+  async function handleStartGitHubSyncLogin() {
+    setSyncFlowError(null);
+    setCodeCopied(false);
+    setStartingDeviceLogin(true);
+    pollCancelledRef.current = false;
+    const attemptId = ++pollAttemptRef.current;
+    let isPolling = false;
+
+    try {
+      const start = await api.syncStartDeviceLogin();
+      if (!mountedRef.current || pollAttemptRef.current !== attemptId) {
+        return;
+      }
+      setDeviceLogin(start);
+      setStartingDeviceLogin(false);
+      setPollingDeviceLogin(true);
+      isPolling = true;
+
+      const profile = await api.syncPollDeviceLogin(
+        start.device_code,
+        start.interval,
+      );
+      if (
+        !mountedRef.current ||
+        pollCancelledRef.current ||
+        pollAttemptRef.current !== attemptId
+      ) {
+        return;
+      }
+
+      const freshStatus = await api.syncGetStatus();
+      onSyncStatusChange(freshStatus);
+      setDeviceLogin(null);
+      setPollingDeviceLogin(false);
+      setSyncFlowError(null);
+      onNotify(
+        "success",
+        t("sync.connectedToastTitle"),
+        t("sync.connectedToastBody", { login: profile.login }),
+      );
+    } catch (err) {
+      if (
+        !mountedRef.current ||
+        pollCancelledRef.current ||
+        pollAttemptRef.current !== attemptId
+      ) {
+        return;
+      }
+      const msg = localizeBackendError(
+        err,
+        t,
+        isPolling ? "sync.pollError" : "sync.startError",
+      );
+      setStartingDeviceLogin(false);
+      setPollingDeviceLogin(false);
+      setSyncFlowError(msg);
+    }
+  }
+
+  async function handleCancelDeviceLogin() {
+    pollCancelledRef.current = true;
+    pollAttemptRef.current += 1;
+    setDeviceLogin(null);
+    setStartingDeviceLogin(false);
+    setPollingDeviceLogin(false);
+    setSyncFlowError(null);
+    setCodeCopied(false);
+    try {
+      const status = await api.syncDisconnect();
+      onSyncStatusChange(status);
+    } catch {
+      // Ignore cancel cleanup errors if already disconnected.
+    }
+  }
+
+  async function handleCopyDeviceCode(code: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const temp = document.createElement("textarea");
+        temp.value = code;
+        temp.style.position = "fixed";
+        temp.style.opacity = "0";
+        document.body.appendChild(temp);
+        temp.focus();
+        temp.select();
+        document.execCommand("copy");
+        document.body.removeChild(temp);
+      }
+      setCodeCopied(true);
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCodeCopied(false);
+      }, 2000);
+    } catch {
+      // Ignore clipboard failures on restricted contexts.
+    }
+  }
+
+  async function handleToggleAutoSync(enabled: boolean) {
+    setSyncAutoBusy(true);
+    try {
+      const updated = await api.syncSetAutoSync(enabled);
+      onSyncStatusChange(updated);
+      showSavedBadge();
+    } catch (err) {
+      onNotify(
+        "error",
+        t("sync.autoSyncError"),
+        localizeBackendError(err, t, "sync.autoSyncError"),
+      );
+    } finally {
+      setSyncAutoBusy(false);
+    }
+  }
+
+  async function handleDisconnectSync() {
+    setDisconnectBusy(true);
+    pollCancelledRef.current = true;
+    pollAttemptRef.current += 1;
+    try {
+      const updated = await api.syncDisconnect();
+      onSyncStatusChange(updated);
+      setDeviceLogin(null);
+      setPollingDeviceLogin(false);
+      setSyncFlowError(null);
+      showSavedBadge();
+      onNotify(
+        "success",
+        t("sync.disconnectedToastTitle"),
+        t("sync.disconnectedToastBody"),
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        t("sync.disconnectError"),
+        localizeBackendError(err, t, "sync.disconnectError"),
+      );
+    } finally {
+      setDisconnectBusy(false);
+    }
+  }
+
   const cardClass = (id: string) =>
     `settings-card ${highlightedId === id ? "is-highlighted" : ""}`;
 
@@ -1529,6 +1720,232 @@ export function SettingsView({
                     </div>
                   </div>
                 </>
+              )}
+
+              {activeCategory === "account" && (
+                <div
+                  id="setting-account-sync"
+                  className={cardClass("setting-account-sync")}
+                >
+                  <div className="settings-card-title-row sync-card-header">
+                    <Cloud size={16} aria-hidden="true" />
+                    <h2>{t("sync.title")}</h2>
+                    <span className="sync-optional-badge">
+                      {t("sync.optionalBadge")}
+                    </span>
+                  </div>
+
+                  <p className="settings-description">{t("sync.desc")}</p>
+                  <p className="sync-privacy-note">{t("sync.privacyNote")}</p>
+
+                  {syncStatus?.connected && syncStatus.account ? (
+                    <>
+                      <div className="sync-account-card">
+                        <div className="sync-account-identity">
+                          {syncStatus.account.avatar_url && !avatarLoadError ? (
+                            <img
+                              src={syncStatus.account.avatar_url}
+                              alt={`@${syncStatus.account.login}`}
+                              className="sync-avatar"
+                              width={44}
+                              height={44}
+                              onError={() => setAvatarLoadError(true)}
+                            />
+                          ) : (
+                            <span
+                              className="sync-avatar sync-avatar-fallback"
+                              aria-hidden="true"
+                            >
+                              <User size={20} />
+                            </span>
+                          )}
+                          <div className="sync-account-meta">
+                            <div className="sync-account-handle-row">
+                              <strong className="sync-account-login mono">
+                                @{syncStatus.account.login}
+                              </strong>
+                              {syncStatus.account.name &&
+                                syncStatus.account.name.trim() !==
+                                  syncStatus.account.login && (
+                                  <span className="sync-account-name">
+                                    {syncStatus.account.name}
+                                  </span>
+                                )}
+                            </div>
+                            <span className="sync-last-synced">
+                              {t("sync.lastSyncedLabel")}{" "}
+                              <span className="mono">
+                                {syncStatus.last_synced_at
+                                  ? formatDate(syncStatus.last_synced_at)
+                                  : t("sync.neverSynced")}
+                              </span>
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="sync-account-actions">
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => void onSyncNow()}
+                            disabled={isSyncing || disconnectBusy}
+                          >
+                            <RefreshCw
+                              size={15}
+                              className={isSyncing ? "spin" : ""}
+                              aria-hidden="true"
+                            />
+                            {isSyncing
+                              ? t("sync.syncingBtn")
+                              : t("sync.syncNowBtn")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => void handleDisconnectSync()}
+                            disabled={disconnectBusy || isSyncing}
+                          >
+                            <LogOut size={15} aria-hidden="true" />
+                            {disconnectBusy
+                              ? t("sync.disconnectingBtn")
+                              : t("sync.disconnectBtn")}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="settings-divider" />
+
+                      <SwitchRow
+                        title={t("sync.autoSyncTitle")}
+                        description={t("sync.autoSyncDesc")}
+                        checked={syncStatus.auto_sync}
+                        disabled={syncAutoBusy || disconnectBusy}
+                        onChange={(enabled) =>
+                          void handleToggleAutoSync(enabled)
+                        }
+                      />
+                    </>
+                  ) : (
+                    <>
+                      {!deviceLogin && (
+                        <div className="sync-disconnected-actions">
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => void handleStartGitHubSyncLogin()}
+                            disabled={startingDeviceLogin}
+                          >
+                            {startingDeviceLogin ? (
+                              <Loader2
+                                size={15}
+                                className="spin"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <LogIn size={15} aria-hidden="true" />
+                            )}
+                            {startingDeviceLogin
+                              ? t("sync.startingBtn")
+                              : t("sync.connectBtn")}
+                          </button>
+                        </div>
+                      )}
+
+                      {deviceLogin && (
+                        <div className="sync-device-card">
+                          <div className="sync-device-text">
+                            <strong>{t("sync.deviceStepTitle")}</strong>
+                            <p>{t("sync.deviceStepDesc")}</p>
+                          </div>
+
+                          <div className="sync-code-block">
+                            <span className="sync-code-label">
+                              {t("sync.codeLabel")}
+                            </span>
+                            <div className="sync-code-row">
+                              <code className="sync-user-code mono">
+                                {deviceLogin.user_code}
+                              </code>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() =>
+                                  void handleCopyDeviceCode(
+                                    deviceLogin.user_code,
+                                  )
+                                }
+                                aria-label={t("sync.copyAria")}
+                              >
+                                {codeCopied ? (
+                                  <Check size={15} aria-hidden="true" />
+                                ) : (
+                                  <Copy size={15} aria-hidden="true" />
+                                )}
+                                {codeCopied
+                                  ? t("sync.copiedBtn")
+                                  : t("sync.copyBtn")}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="sync-device-actions">
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              onClick={() =>
+                                void api.openExternalUrl(
+                                  deviceLogin.verification_uri,
+                                )
+                              }
+                            >
+                              <ExternalLink size={15} aria-hidden="true" />
+                              {t("sync.openDeviceBtn")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => void handleCancelDeviceLogin()}
+                            >
+                              {t("sync.cancelBtn")}
+                            </button>
+                          </div>
+
+                          {pollingDeviceLogin && (
+                            <div
+                              className="sync-device-waiting"
+                              role="status"
+                              aria-live="polite"
+                            >
+                              <Loader2
+                                size={14}
+                                className="spin"
+                                aria-hidden="true"
+                              />
+                              <span>{t("sync.waitingLabel")}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {syncFlowError && (
+                        <div className="sync-error-box">
+                          <p className="alert alert-error">{syncFlowError}</p>
+                          {!deviceLogin && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => void handleStartGitHubSyncLogin()}
+                              disabled={startingDeviceLogin}
+                            >
+                              <RefreshCw size={14} aria-hidden="true" />
+                              {t("sync.retryBtn")}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               )}
 
               {activeCategory === "appearance" && (

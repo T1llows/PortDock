@@ -523,6 +523,7 @@ export interface TranslationSchema {
 
   // Settings redesign (categories, search, saved badge, about, cache)
   "settings.cat.general": string;
+  "settings.cat.account": string;
   "settings.cat.appearance": string;
   "settings.cat.background": string;
   "settings.cat.security": string;
@@ -576,6 +577,51 @@ export interface TranslationSchema {
   "settings.kw.about": string;
   "settings.kw.dataDir": string;
   "settings.kw.privacy": string;
+
+  // Account & Cloud Sync
+  "settings.kw.account": string;
+  "sync.title": string;
+  "sync.optionalBadge": string;
+  "sync.desc": string;
+  "sync.privacyNote": string;
+  "sync.connectBtn": string;
+  "sync.startingBtn": string;
+  "sync.deviceStepTitle": string;
+  "sync.deviceStepDesc": string;
+  "sync.codeLabel": string;
+  "sync.copyBtn": string;
+  "sync.copiedBtn": string;
+  "sync.copyAria": string;
+  "sync.openDeviceBtn": string;
+  "sync.waitingLabel": string;
+  "sync.cancelBtn": string;
+  "sync.retryBtn": string;
+  "sync.startError": string;
+  "sync.pollError": string;
+  "sync.connectedToastTitle": string;
+  "sync.connectedToastBody": string;
+  "sync.lastSyncedLabel": string;
+  "sync.neverSynced": string;
+  "sync.syncNowBtn": string;
+  "sync.syncingBtn": string;
+  "sync.autoSyncTitle": string;
+  "sync.autoSyncDesc": string;
+  "sync.autoSyncError": string;
+  "sync.disconnectBtn": string;
+  "sync.disconnectingBtn": string;
+  "sync.disconnectedToastTitle": string;
+  "sync.disconnectedToastBody": string;
+  "sync.disconnectError": string;
+  "sync.syncDoneToastTitle": string;
+  "sync.syncDoneUpToDate": string;
+  "sync.syncDoneSummary": string;
+  "sync.syncErrorToastTitle": string;
+  "error.syncExpired": string;
+  "error.syncDenied": string;
+  "error.syncCancelled": string;
+  "error.syncNotConnected": string;
+  "error.syncUnauthorized": string;
+  "error.syncUnsupportedSchema": string;
 
   // Appearance panel
   "appearance.title": string;

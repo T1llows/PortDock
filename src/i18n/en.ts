@@ -593,6 +593,7 @@ export const en: TranslationSchema = {
 
   // Settings redesign (categories, search, saved badge, about, cache)
   "settings.cat.general": "General",
+  "settings.cat.account": "Account & Sync",
   "settings.cat.appearance": "Appearance",
   "settings.cat.background": "Background",
   "settings.cat.security": "Security",
@@ -632,7 +633,7 @@ export const en: TranslationSchema = {
   "settings.aboutOpenConfigDirError": "Could not open configuration folder",
   "settings.aboutPrivacyTitle": "Privacy policy",
   "settings.aboutPrivacyDesc":
-    "No telemetry, no accounts, and no developer servers. Your credentials and repositories stay exclusively on this device.",
+    "No telemetry and no developer servers. Credentials and repositories stay on this device; optional sync uses only a private Gist in your own GitHub account.",
   "settings.aboutPrivacyLink": "Read policy",
   "settings.kw.language": "language idioma spanish english español locale",
   "settings.startupTitle": "Startup",
@@ -661,6 +662,60 @@ export const en: TranslationSchema = {
     "config data directory folder carpeta json local state portdock_state.json open",
   "settings.kw.privacy":
     "privacy privacidad telemetry telemetria policy politica",
+
+  // Account & Cloud Sync
+  "settings.kw.account":
+    "account cuenta sync sincronizacion github gist cloud nube devices dispositivos windows android oauth login connect",
+  "sync.title": "Account & Sync",
+  "sync.optionalBadge": "Optional",
+  "sync.desc":
+    "PortDock works 100% locally and offline without an account. Optionally connect GitHub to sync your repository list between Windows and Android.",
+  "sync.privacyNote":
+    "Only your portable repository list (URL, alias, order, mod filters, and deletions) is stored in a private Gist on your own GitHub account. Local folders, installed versions, API keys, and tokens are never uploaded.",
+  "sync.connectBtn": "Connect GitHub account",
+  "sync.startingBtn": "Starting...",
+  "sync.deviceStepTitle": "Authorize this device on GitHub",
+  "sync.deviceStepDesc":
+    "Copy this one-time code and enter it on GitHub's verification page to finish signing in.",
+  "sync.codeLabel": "Verification code",
+  "sync.copyBtn": "Copy",
+  "sync.copiedBtn": "Copied",
+  "sync.copyAria": "Copy verification code",
+  "sync.openDeviceBtn": "Open github.com/login/device",
+  "sync.waitingLabel": "Waiting for authorization on GitHub...",
+  "sync.cancelBtn": "Cancel",
+  "sync.retryBtn": "Retry",
+  "sync.startError": "Could not start GitHub login.",
+  "sync.pollError": "Could not complete GitHub authorization.",
+  "sync.connectedToastTitle": "Account connected",
+  "sync.connectedToastBody": "Signed in as @{login}.",
+  "sync.lastSyncedLabel": "Last synced:",
+  "sync.neverSynced": "Never",
+  "sync.syncNowBtn": "Sync now",
+  "sync.syncingBtn": "Syncing...",
+  "sync.autoSyncTitle": "Auto-sync on startup and repo changes",
+  "sync.autoSyncDesc":
+    "Runs a quiet background sync when the app opens and shortly after you add, edit, reorder, or remove repositories.",
+  "sync.autoSyncError": "Could not update auto-sync setting.",
+  "sync.disconnectBtn": "Disconnect",
+  "sync.disconnectingBtn": "Disconnecting...",
+  "sync.disconnectedToastTitle": "Account disconnected",
+  "sync.disconnectedToastBody": "Your local repositories remain untouched.",
+  "sync.disconnectError": "Could not disconnect account.",
+  "sync.syncDoneToastTitle": "Sync complete",
+  "sync.syncDoneUpToDate": "Everything is up to date ({count} repositories).",
+  "sync.syncDoneSummary":
+    "{added} added, {updated} updated, {removed} removed.",
+  "sync.syncErrorToastTitle": "Sync failed",
+  "error.syncExpired":
+    "The device code expired. Start signing in again.",
+  "error.syncDenied": "Access denied on GitHub.",
+  "error.syncCancelled": "Sync cancelled.",
+  "error.syncNotConnected": "No sync account is connected.",
+  "error.syncUnauthorized":
+    "Session expired or revoked. Please reconnect your GitHub account.",
+  "error.syncUnsupportedSchema":
+    "Remote sync file uses a newer schema version. Please update PortDock.",
 
   // Appearance panel
   "appearance.title": "Appearance",

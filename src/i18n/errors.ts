@@ -18,11 +18,26 @@ export function localizeBackendError(
   const msg = err.trim();
   const lower = msg.toLowerCase();
 
-  if (
-    lower.includes("missingcurseforgekey") ||
-    lower.includes("api key de curseforge")
-  ) {
+  if (lower.includes("missingcurseforgekey") || lower.includes("api key de curseforge")) {
     return t("error.missingCurseForgeKey");
+  }
+  if (lower.includes("código de dispositivo expiró") || lower.includes("expired_token")) {
+    return t("error.syncExpired");
+  }
+  if (lower.includes("acceso denegado por el usuario") || lower.includes("access_denied")) {
+    return t("error.syncDenied");
+  }
+  if (lower.includes("sincronización cancelada")) {
+    return t("error.syncCancelled");
+  }
+  if (lower.includes("no hay una cuenta de sincronización conectada")) {
+    return t("error.syncNotConnected");
+  }
+  if (lower.includes("vuelve a conectar tu cuenta de github")) {
+    return t("error.syncUnauthorized");
+  }
+  if (lower.includes("esquema de sincronización no soportada")) {
+    return t("error.syncUnsupportedSchema");
   }
   if (lower.includes("estado interno bloqueado")) {
     return t("error.internalLocked");

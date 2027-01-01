@@ -269,3 +269,35 @@ export interface PlatformInfo {
   platform: string;
   isMobile: boolean;
 }
+
+export interface SyncAccountProfile {
+  login: string;
+  name: string | null;
+  avatar_url: string | null;
+}
+
+export interface DeviceLoginStart {
+  device_code: string;
+  user_code: string;
+  verification_uri: string;
+  expires_in: number;
+  interval: number;
+}
+
+export interface SyncStatus {
+  connected: boolean;
+  account: SyncAccountProfile | null;
+  auto_sync: boolean;
+  last_synced_at: string | null;
+  gist_id: string | null;
+}
+
+export interface SyncNowResult {
+  gist_id: string;
+  last_synced_at: string;
+  total_repositories: number;
+  added_local: number;
+  updated_local: number;
+  removed_local: number;
+  uploaded_repositories: number;
+}

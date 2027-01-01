@@ -601,6 +601,7 @@ export const es: TranslationSchema = {
 
   // Settings redesign (categories, search, saved badge, about, cache)
   "settings.cat.general": "General",
+  "settings.cat.account": "Cuenta y sincronización",
   "settings.cat.appearance": "Apariencia",
   "settings.cat.background": "Segundo plano",
   "settings.cat.security": "Seguridad",
@@ -641,7 +642,7 @@ export const es: TranslationSchema = {
     "No se pudo abrir la carpeta de configuración",
   "settings.aboutPrivacyTitle": "Política de privacidad",
   "settings.aboutPrivacyDesc":
-    "Sin telemetría, sin cuentas y sin servidores propios. Tus credenciales y repositorios permanecen únicamente en este equipo.",
+    "Sin telemetría ni servidores propios. Tus credenciales y repositorios permanecen en este equipo; la sincronización opcional usa solo un Gist privado en tu propia cuenta de GitHub.",
   "settings.aboutPrivacyLink": "Ver política",
   "settings.kw.language": "idioma language español english traduccion locale",
   "settings.startupTitle": "Inicio",
@@ -671,6 +672,60 @@ export const es: TranslationSchema = {
     "carpeta datos config configuracion json local estado portdock_state.json abrir",
   "settings.kw.privacy":
     "privacidad privacy telemetria telemetry datos politica policy",
+
+  // Cuenta y sincronización
+  "settings.kw.account":
+    "cuenta account sincronizacion sincronización sync github gist nube cloud dispositivos devices windows android oauth login conectar",
+  "sync.title": "Cuenta y sincronización",
+  "sync.optionalBadge": "Opcional",
+  "sync.desc":
+    "PortDock funciona 100% de forma local y sin conexión sin necesidad de crear una cuenta. Si lo deseas, puedes conectar GitHub para sincronizar tu lista de repositorios entre Windows y Android.",
+  "sync.privacyNote":
+    "Solo se guarda tu lista portable de repositorios (URL, alias, orden, filtros de mods y eliminaciones) en un Gist privado de tu propia cuenta de GitHub. Nunca se suben carpetas locales, versiones instaladas, claves API ni tokens.",
+  "sync.connectBtn": "Conectar cuenta de GitHub",
+  "sync.startingBtn": "Iniciando...",
+  "sync.deviceStepTitle": "Autoriza este dispositivo en GitHub",
+  "sync.deviceStepDesc":
+    "Copia este código de un solo uso y pégalo en la página de verificación de GitHub para completar el inicio de sesión.",
+  "sync.codeLabel": "Código de verificación",
+  "sync.copyBtn": "Copiar",
+  "sync.copiedBtn": "Copiado",
+  "sync.copyAria": "Copiar código de verificación",
+  "sync.openDeviceBtn": "Abrir github.com/login/device",
+  "sync.waitingLabel": "Esperando autorización en GitHub...",
+  "sync.cancelBtn": "Cancelar",
+  "sync.retryBtn": "Reintentar",
+  "sync.startError": "No se pudo iniciar la conexión con GitHub.",
+  "sync.pollError": "No se pudo completar la autorización con GitHub.",
+  "sync.connectedToastTitle": "Cuenta conectada",
+  "sync.connectedToastBody": "Conectado como @{login}.",
+  "sync.lastSyncedLabel": "Última sincronización:",
+  "sync.neverSynced": "Nunca",
+  "sync.syncNowBtn": "Sincronizar ahora",
+  "sync.syncingBtn": "Sincronizando...",
+  "sync.autoSyncTitle": "Sincronizar automáticamente al abrir y al editar repos",
+  "sync.autoSyncDesc":
+    "Ejecuta una sincronización silenciosa en segundo plano al iniciar la app y unos segundos después de agregar, editar, reordenar o eliminar repositorios.",
+  "sync.autoSyncError": "No se pudo actualizar la sincronización automática.",
+  "sync.disconnectBtn": "Desconectar cuenta",
+  "sync.disconnectingBtn": "Desconectando...",
+  "sync.disconnectedToastTitle": "Cuenta desconectada",
+  "sync.disconnectedToastBody": "Tus repositorios locales siguen intactos.",
+  "sync.disconnectError": "No se pudo desconectar la cuenta.",
+  "sync.syncDoneToastTitle": "Sincronización completada",
+  "sync.syncDoneUpToDate": "Todo está al día ({count} repositorios).",
+  "sync.syncDoneSummary":
+    "{added} añadidos, {updated} actualizados, {removed} eliminados.",
+  "sync.syncErrorToastTitle": "Error al sincronizar",
+  "error.syncExpired":
+    "El código de dispositivo expiró. Inicia la conexión nuevamente.",
+  "error.syncDenied": "Acceso denegado por el usuario en GitHub.",
+  "error.syncCancelled": "Sincronización cancelada.",
+  "error.syncNotConnected": "No hay una cuenta de sincronización conectada.",
+  "error.syncUnauthorized":
+    "Sesión expirada o revocada. Vuelve a conectar tu cuenta de GitHub.",
+  "error.syncUnsupportedSchema":
+    "El archivo remoto usa una versión más nueva. Actualiza PortDock.",
 
   // Appearance panel
   "appearance.title": "Apariencia",

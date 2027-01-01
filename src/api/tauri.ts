@@ -6,6 +6,7 @@ import type {
   CheckAllItem,
   CheckUpdateResponse,
   DefaultMinecraftDirs,
+  DeviceLoginStart,
   DownloadProgressEvent,
   DownloadResult,
   ExistingInstallInfo,
@@ -13,6 +14,9 @@ import type {
   OnlineSearchResponse,
   PlatformInfo,
   ReadmeResponse,
+  SyncAccountProfile,
+  SyncNowResult,
+  SyncStatus,
   TrackedRepo,
   UpdateFoundEvent,
   VirusTotalScanResult,
@@ -284,5 +288,35 @@ export const api = {
 
   getPlatformInfo(): Promise<PlatformInfo> {
     return invoke<PlatformInfo>("get_platform_info");
+  },
+
+  syncStartDeviceLogin(): Promise<DeviceLoginStart> {
+    return invoke<DeviceLoginStart>("sync_start_device_login");
+  },
+
+  syncPollDeviceLogin(
+    deviceCode: string,
+    interval?: number,
+  ): Promise<SyncAccountProfile> {
+    return invoke<SyncAccountProfile>("sync_poll_device_login", {
+      deviceCode,
+      interval: interval ?? null,
+    });
+  },
+
+  syncDisconnect(): Promise<SyncStatus> {
+    return invoke<SyncStatus>("sync_disconnect");
+  },
+
+  syncGetStatus(): Promise<SyncStatus> {
+    return invoke<SyncStatus>("sync_get_status");
+  },
+
+  syncSetAutoSync(enabled: boolean): Promise<SyncStatus> {
+    return invoke<SyncStatus>("sync_set_auto_sync", { enabled });
+  },
+
+  syncNow(): Promise<SyncNowResult> {
+    return invoke<SyncNowResult>("sync_now");
   },
 };
