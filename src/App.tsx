@@ -1475,6 +1475,8 @@ export function App() {
             repositories={repositories}
             recentRepoIds={recentRepoIds}
             isCheckingAll={isCheckingAll}
+            syncStatus={syncStatus}
+            isSyncing={isSyncing}
             onCheckAll={() => void handleCheckAll()}
             onOpenExplore={() => {
               setShowExplore(true);
@@ -1483,6 +1485,13 @@ export function App() {
             }}
             onOpenAddModal={() => setShowAddModal(true)}
             onOpenRepo={openRepo}
+            onOpenSyncSettings={() => {
+              setSettingsInitialCategory("account");
+              setShowExplore(false);
+              setShowSettings(true);
+              if (isMobile) setMobileTab("settings");
+            }}
+            onSyncNow={() => void runSyncNow({ silent: false })}
           />
         )}
       </main>

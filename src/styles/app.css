@@ -5520,3 +5520,149 @@ button.vt-pill:hover {
   margin: 0;
   width: 100%;
 }
+
+/* =============================================================================
+   Home — Optional Cloud Sync Entry Point
+   ============================================================================= */
+.home-sync-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 11px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  border: var(--border-width) solid var(--border);
+}
+
+.home-sync-card-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.home-sync-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: var(--border-width) solid var(--border);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.home-sync-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.home-sync-card-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.home-sync-card-title-row strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.home-sync-card-text p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-sync-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.home-sync-dismiss-btn {
+  width: 28px;
+  height: 28px;
+  color: var(--text-faint);
+}
+
+.home-sync-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: var(--border-width) solid var(--border);
+}
+
+.home-sync-strip-identity {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+  padding: 3px 6px;
+  border: none;
+  border-radius: var(--radius-badge);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.home-sync-strip-identity:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+
+.home-sync-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  flex-shrink: 0;
+  border: var(--border-width) solid var(--border);
+}
+
+.home-sync-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.home-sync-handle {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.home-sync-sep {
+  color: var(--text-faint);
+}
+
+.home-sync-time {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.home-sync-quick-btn {
+  flex-shrink: 0;
+}

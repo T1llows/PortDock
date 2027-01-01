@@ -1,27 +1,43 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
+  Cloud,
   Compass,
   Plus,
   RefreshCw,
+  X,
 } from "lucide-react";
 import portdockLogo from "../assets/portdock-icon.svg";
 import { useI18n } from "../i18n";
-import type { TrackedRepo } from "../types";
+import type { SyncStatus, TrackedRepo } from "../types";
 import {
   getProviderDisplayInfo,
   groupReposByPlatform,
 } from "../utils/providers";
 
+const HOME_SYNC_DISMISSED_KEY = "portdock:home-sync-dismissed";
+
+function loadHomeSyncDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(HOME_SYNC_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 interface HomeViewProps {
   repositories: TrackedRepo[];
   recentRepoIds: string[];
   isCheckingAll: boolean;
+  syncStatus: SyncStatus | null;
+  isSyncing: boolean;
   onCheckAll: () => void;
   onOpenExplore: () => void;
   onOpenAddModal: () => void;
   onOpenRepo: (id: string) => void;
+  onOpenSyncSettings: () => void;
+  onSyncNow: () => void;
 }
 
 function formatRelativeTime(
@@ -58,12 +74,33 @@ export function HomeView({
   repositories,
   recentRepoIds,
   isCheckingAll,
+  syncStatus,
+  isSyncing,
   onCheckAll,
   onOpenExplore,
   onOpenAddModal,
   onOpenRepo,
+  onOpenSyncSettings,
+  onSyncNow,
 }: HomeViewProps) {
   const { t, locale, formatDate } = useI18n();
+  const [syncDismissed, setSyncDismissed] = useState<boolean>(
+    loadHomeSyncDismissed,
+  );
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [syncStatus?.account?.avatar_url]);
+
+  function handleDismissSyncCard() {
+    setSyncDismissed(true);
+    try {
+      window.localStorage.setItem(HOME_SYNC_DISMISSED_KEY, "1");
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   const pendingUpdates = useMemo(
     () => repositories.filter((repo) => repo.hasUpdate),
@@ -418,6 +455,115 @@ export function HomeView({
             })}
           </div>
         </section>
+      )}
+
+      {syncStatus?.connected && syncStatus.account ? (
+        <section
+          className="home-sync-strip"
+          aria-label={t("sync.title")}
+        >
+          <button
+            type="button"
+            className="home-sync-strip-identity"
+            onClick={onOpenSyncSettings}
+            aria-label={t("home.syncOpenSettingsAria")}
+          >
+            {syncStatus.account.avatar_url && !avatarError ? (
+              <img
+                src={syncStatus.account.avatar_url}
+                alt=""
+                width={20}
+                height={20}
+                className="home-sync-avatar"
+                onError={() => setAvatarError(true)}
+              />
+            ) : (
+              <Cloud size={15} className="home-sync-icon" aria-hidden="true" />
+            )}
+            <span className="home-sync-handle mono">
+              @{syncStatus.account.login}
+            </span>
+            <span className="home-sync-sep" aria-hidden="true">
+              ·
+            </span>
+            <span
+              className="home-sync-time"
+              title={
+                syncStatus.last_synced_at
+                  ? formatDate(syncStatus.last_synced_at)
+                  : undefined
+              }
+            >
+              {syncStatus.last_synced_at
+                ? t("home.syncLastSynced", {
+                    time: formatRelativeTime(
+                      syncStatus.last_synced_at,
+                      locale,
+                      t("home.kpiLastCheckJustNow"),
+                      t("sync.neverSynced"),
+                    ),
+                  })
+                : t("sync.neverSynced")}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm home-sync-quick-btn"
+            onClick={onSyncNow}
+            disabled={isSyncing}
+            aria-label={
+              isSyncing ? t("home.syncQuickBusy") : t("home.syncQuickBtn")
+            }
+          >
+            <RefreshCw
+              size={14}
+              className={isSyncing ? "spin" : ""}
+              aria-hidden="true"
+            />
+            <span>
+              {isSyncing ? t("home.syncQuickBusy") : t("home.syncQuickBtn")}
+            </span>
+          </button>
+        </section>
+      ) : (
+        !syncDismissed && (
+          <section className="home-sync-card" aria-label={t("home.syncTitle")}>
+            <div className="home-sync-card-main">
+              <span className="home-sync-card-icon" aria-hidden="true">
+                <Cloud size={16} />
+              </span>
+              <div className="home-sync-card-text">
+                <div className="home-sync-card-title-row">
+                  <strong>{t("home.syncTitle")}</strong>
+                  <span className="sync-optional-badge">
+                    {t("sync.optionalBadge")}
+                  </span>
+                </div>
+                <p>{t("home.syncSubtitle")}</p>
+              </div>
+            </div>
+
+            <div className="home-sync-card-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onOpenSyncSettings}
+              >
+                {t("home.syncConnectBtn")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon home-sync-dismiss-btn"
+                onClick={handleDismissSyncCard}
+                title={t("home.syncDismissAria")}
+                aria-label={t("home.syncDismissAria")}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+        )
       )}
     </section>
   );

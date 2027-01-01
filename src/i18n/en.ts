@@ -71,6 +71,15 @@ export const en: TranslationSchema = {
   "home.recentTitle": "Recent",
   "home.recentFallbackTitle": "Your projects",
   "home.recentOpenAria": "Open {alias}",
+  "home.syncTitle": "Sync your repositories",
+  "home.syncSubtitle":
+    "Connect GitHub to link your list between PC and Android using a private Gist.",
+  "home.syncConnectBtn": "Connect account",
+  "home.syncDismissAria": "Dismiss sync suggestion",
+  "home.syncOpenSettingsAria": "Open account and sync settings",
+  "home.syncLastSynced": "Synced {time}",
+  "home.syncQuickBtn": "Sync",
+  "home.syncQuickBusy": "Syncing",
 
   // Status bar
   "statusBar.trackedOne": "repository tracked",

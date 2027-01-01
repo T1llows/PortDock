@@ -73,6 +73,14 @@ export interface TranslationSchema {
   "home.recentTitle": string;
   "home.recentFallbackTitle": string;
   "home.recentOpenAria": string;
+  "home.syncTitle": string;
+  "home.syncSubtitle": string;
+  "home.syncConnectBtn": string;
+  "home.syncDismissAria": string;
+  "home.syncOpenSettingsAria": string;
+  "home.syncLastSynced": string;
+  "home.syncQuickBtn": string;
+  "home.syncQuickBusy": string;
 
   // Status bar
   "statusBar.trackedOne": string;

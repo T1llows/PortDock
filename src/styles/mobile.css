@@ -486,6 +486,60 @@
   padding: 10px 12px;
 }
 
+.platform-mobile .home-sync-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px;
+}
+
+.platform-mobile .home-sync-card-main {
+  flex: 0 0 auto;
+  align-items: flex-start;
+}
+
+.platform-mobile .home-sync-card-text p {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.platform-mobile .home-sync-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.platform-mobile .home-sync-card-actions .btn-secondary {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 42px;
+}
+
+.platform-mobile .home-sync-dismiss-btn {
+  width: 42px;
+  min-width: 42px;
+  height: 42px;
+  min-height: 42px;
+}
+
+.platform-mobile .home-sync-strip {
+  padding: 6px 8px;
+  gap: 6px 8px;
+}
+
+.platform-mobile .home-sync-strip-identity {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 4px 6px;
+}
+
+.platform-mobile .home-sync-quick-btn {
+  min-height: 40px;
+  padding: 0 12px;
+}
+
 /* RepoDetail */
 .platform-mobile .detail-panel {
   max-width: 100%;
