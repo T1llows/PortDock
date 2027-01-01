@@ -651,7 +651,7 @@ export const en: TranslationSchema = {
   "settings.aboutOpenConfigDirError": "Could not open configuration folder",
   "settings.aboutPrivacyTitle": "Privacy policy",
   "settings.aboutPrivacyDesc":
-    "No telemetry and no developer servers. Credentials and repositories stay on this device; optional sync uses only a private Gist in your own GitHub account.",
+    "No mandatory accounts, no telemetry, and no developer servers. Credentials and repositories stay on this device; optional sync uses only a private Gist in your own GitHub account.",
   "settings.aboutPrivacyLink": "Read policy",
   "settings.kw.language": "language idioma spanish english español locale",
   "settings.startupTitle": "Startup",

@@ -660,7 +660,7 @@ export const es: TranslationSchema = {
     "No se pudo abrir la carpeta de configuración",
   "settings.aboutPrivacyTitle": "Política de privacidad",
   "settings.aboutPrivacyDesc":
-    "Sin telemetría ni servidores propios. Tus credenciales y repositorios permanecen en este equipo; la sincronización opcional usa solo un Gist privado en tu propia cuenta de GitHub.",
+    "Sin cuentas obligatorias, telemetría ni servidores propios. Tus credenciales y repositorios permanecen en este equipo; la sincronización opcional usa solo un Gist privado en tu propia cuenta de GitHub.",
   "settings.aboutPrivacyLink": "Ver política",
   "settings.kw.language": "idioma language español english traduccion locale",
   "settings.startupTitle": "Inicio",
